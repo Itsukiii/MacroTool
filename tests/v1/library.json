@@ -1,0 +1,146 @@
+{
+  "format_version": 1,
+  "library_id": "pulse-demo-01",
+  "next_event_id": 104,
+  "next_chain_id": 2,
+  "events": [
+    {
+      "id": 101,
+      "name": "点击输入框",
+      "actions": [
+        {
+          "button": "left",
+          "x": 500,
+          "y": 420,
+          "type": "down"
+        },
+        {
+          "type": "wait",
+          "duration_us": 100000
+        },
+        {
+          "button": "left",
+          "x": 500,
+          "y": 420,
+          "type": "up"
+        }
+      ],
+      "run": {
+        "interval_ms": 0,
+        "jitter_ms": 0,
+        "speed": 1.0,
+        "mode": "count",
+        "count": 1,
+        "duration_ms": 60000,
+        "unit": "分",
+        "countdown_ms": 0
+      }
+    },
+    {
+      "id": 102,
+      "name": "输入数字",
+      "actions": [
+        {
+          "vk": 49,
+          "scan": 2,
+          "extended": false,
+          "type": "key_down"
+        },
+        {
+          "type": "wait",
+          "duration_us": 200000
+        },
+        {
+          "vk": 49,
+          "scan": 2,
+          "extended": false,
+          "type": "key_up"
+        }
+      ],
+      "run": {
+        "interval_ms": 0,
+        "jitter_ms": 0,
+        "speed": 1.0,
+        "mode": "count",
+        "count": 1,
+        "duration_ms": 60000,
+        "unit": "分",
+        "countdown_ms": 0
+      }
+    },
+    {
+      "id": 103,
+      "name": "确认",
+      "actions": [
+        {
+          "vk": 13,
+          "scan": 28,
+          "extended": false,
+          "type": "key_down"
+        },
+        {
+          "type": "wait",
+          "duration_us": 300000
+        },
+        {
+          "vk": 13,
+          "scan": 28,
+          "extended": false,
+          "type": "key_up"
+        }
+      ],
+      "run": {
+        "interval_ms": 0,
+        "jitter_ms": 0,
+        "speed": 1.0,
+        "mode": "count",
+        "count": 1,
+        "duration_ms": 60000,
+        "unit": "分",
+        "countdown_ms": 0
+      }
+    }
+  ],
+  "chains": [
+    {
+      "id": 1,
+      "name": "填写表单",
+      "steps": [
+        {
+          "type": "event",
+          "event_id": 101
+        },
+        {
+          "type": "pause",
+          "duration_ms": 1000
+        },
+        {
+          "type": "event",
+          "event_id": 101
+        },
+        {
+          "type": "pause",
+          "duration_ms": 1000
+        },
+        {
+          "type": "event",
+          "event_id": 102
+        },
+        {
+          "type": "event",
+          "event_id": 103
+        }
+      ],
+      "run": {
+        "interval_ms": 0,
+        "jitter_ms": 0,
+        "speed": 1.0,
+        "mode": "count",
+        "count": 1,
+        "duration_ms": 60000,
+        "unit": "分",
+        "countdown_ms": 0
+      }
+    }
+  ]
+}

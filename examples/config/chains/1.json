@@ -1,0 +1,40 @@
+{
+  "id": 1,
+  "name": "填写表单",
+  "steps": [
+    {
+      "type": "event",
+      "event_id": 101
+    },
+    {
+      "type": "pause",
+      "duration_ms": 1000
+    },
+    {
+      "type": "event",
+      "event_id": 101
+    },
+    {
+      "type": "pause",
+      "duration_ms": 1000
+    },
+    {
+      "type": "event",
+      "event_id": 102
+    },
+    {
+      "type": "event",
+      "event_id": 103
+    }
+  ],
+  "run": {
+    "interval_ms": 0,
+    "jitter_ms": 0,
+    "speed": 1.0,
+    "mode": "count",
+    "count": 1,
+    "duration_ms": 60000,
+    "unit": "分",
+    "countdown_ms": 0
+  }
+}

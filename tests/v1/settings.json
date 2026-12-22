@@ -1,0 +1,43 @@
+{
+  "format_version": 1,
+  "hotkeys": {
+    "play": [],
+    "stop": [],
+    "record": [],
+    "finish": []
+  },
+  "capture": {
+    "buttons": true,
+    "wheel": true,
+    "keyboard": true,
+    "move": false
+  },
+  "defaults": {
+    "events": {
+      "interval_ms": 0,
+      "jitter_ms": 0,
+      "speed": 1.0,
+      "mode": "count",
+      "count": 1,
+      "duration_ms": 60000,
+      "unit": "分",
+      "countdown_ms": 0
+    },
+    "chains": {
+      "interval_ms": 0,
+      "jitter_ms": 0,
+      "speed": 1.0,
+      "mode": "count",
+      "count": 1,
+      "duration_ms": 60000,
+      "unit": "分",
+      "countdown_ms": 0
+    }
+  },
+  "ui": {
+    "library_id": "pulse-demo-01",
+    "events": 101,
+    "chains": 1,
+    "page": "events"
+  }
+}

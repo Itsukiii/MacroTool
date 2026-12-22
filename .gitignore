@@ -1,0 +1,44 @@
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage*
+htmlcov/
+
+# PyInstaller output and portable releases
+/build/
+/dist/
+*.exe
+*.zip
+
+# Private runtime data. Keep examples/ and tests/v1/ versioned.
+/config/
+/settings.json
+/library.json
+/recordings/
+/macros/
+/chains/
+*.bak
+*.bak.*
+
+# Local tests, logs and editor files
+/.test-artifacts/
+/test-results/
+/tmp/
+*.log
+*.tmp
+*.temp
+*.swp
+*~
+.env
+.env.local
+.idea/
+.vscode/
+Thumbs.db
+Desktop.ini
+.DS_Store

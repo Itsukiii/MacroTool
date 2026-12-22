@@ -1,0 +1,32 @@
+{
+  "id": 101,
+  "name": "点击输入框",
+  "actions": [
+    {
+      "button": "left",
+      "x": 500,
+      "y": 420,
+      "type": "down"
+    },
+    {
+      "type": "wait",
+      "duration_us": 100000
+    },
+    {
+      "button": "left",
+      "x": 500,
+      "y": 420,
+      "type": "up"
+    }
+  ],
+  "run": {
+    "interval_ms": 0,
+    "jitter_ms": 0,
+    "speed": 1.0,
+    "mode": "count",
+    "count": 1,
+    "duration_ms": 60000,
+    "unit": "分",
+    "countdown_ms": 0
+  }
+}
