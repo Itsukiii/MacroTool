@@ -1,5 +1,8 @@
 # MacroTool 0.9.3
 
+![Release](https://img.shields.io/badge/release-v0.9.3-blue)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 Windows 10 / 11 x64 键鼠录制与回放工具。C++20、Win32、Direct2D、DirectWrite，便携单文件运行。
 
 ![事件列表](docs/native/events.png)
@@ -52,3 +55,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 - 功能图标采用内嵌矢量轮廓，详见[图标来源与许可](third_party/README.md)。正常构建不需要下载图标或安装转换器。
 - 在隔离测试桌面关闭全部 MacroTool 后，可运行 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify.ps1 -Exe dist/MacroTool/MacroTool.exe。此脚本会刷新 docs/native 下的截图。只有在独立、无其他输入的测试桌面才添加 -Record。
 - [验收报告](docs/验收报告.md)记录实测范围及尚待现场核验项。[界面验证](docs/native/README.md)附截图及自动化记录。
+
+## 开源许可证
+
+本项目自身代码采用 [MIT License](LICENSE) 开源许可证。你可以自由使用、修改和分发本项目，但须保留原始版权声明及许可证。
+
+第三方依赖及资源遵循各自的许可证，详见 [第三方资源与许可](third_party/README.md) 和 [nlohmann/json 许可证](third_party/nlohmann/LICENSE.MIT)。
+
+Copyright © 2026 Itsukiii
