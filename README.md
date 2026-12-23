@@ -4,7 +4,8 @@
 [![License](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE)
 
 一款键盘鼠标宏录制与自动重复回放工具。便携单文件运行。
-运行于Windows 10 / 11 x64，基于C++20、Win32、Direct2D、DirectWrite，
+
+基于C++20、Win32、Direct2D、DirectWrite，运行于Windows 10 / 11 x64。
 
 ![事件列表](docs/native/events.png)
 
