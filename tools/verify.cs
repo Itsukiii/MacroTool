@@ -26,22 +26,106 @@ public static class UI {
     [DllImport("user32")] static extern bool PrintWindow(H h,H dc,int flags);
     [DllImport("user32")] static extern bool SetWindowPos(H h,H z,int x,int y,int w,int b,int options);
     [DllImport("user32")] static extern H GetDlgItem(H h,int id);
+    public static void FocusKey(int key) {
+        GuiInfo info=new GuiInfo(); int id;
+        info.size=Marshal.SizeOf(info);
+        if(!GetGUIThreadInfo(GetWindowThreadProcessId(main,out id),ref info) || info.focus==H.Zero)
+            throw new Exception("No keyboard focus");
+        PostMessage(info.focus,256,key,1);
+        PostMessage(info.focus,257,key,1);
+        Thread.Sleep(100);
+    }
+    [StructLayout(LayoutKind.Sequential)] struct GuiInfo {
+        public int size,flags;
+        public H active,focus,capture,menu,move,caret;
+        public Rect r;
+    }
+    [DllImport("user32")] static extern bool GetGUIThreadInfo(int tid,ref GuiInfo info);
+    public static int FocusID(H dlg){
+        GuiInfo info=new GuiInfo(); int id;
+        info.size=Marshal.SizeOf(info);
+        if(!GetGUIThreadInfo(GetWindowThreadProcessId(dlg,out id),ref info) || info.focus==H.Zero)return -1;
+        return GetWindowLongW(info.focus,-12);
+    }
+    [DllImport("user32")] static extern H GetThreadDesktop(uint tid);
+    [DllImport("kernel32")] static extern uint GetCurrentThreadId();
+    [DllImport("user32",CharSet=CharSet.Unicode)] static extern bool GetUserObjectInformation(H h,int n,StringBuilder data,int bytes,out int actual);
+    [DllImport("user32")] static extern uint GetGuiResources(H process,int kind);
+    [DllImport("user32",CharSet=CharSet.Unicode)] static extern H CreateWindowEx(int exStyle,string cls,string name,uint style,int x,int y,int w,int b,H owner,H menu,H inst,H param);
+    [DllImport("user32")] static extern bool DestroyWindow(H h);
+    [DllImport("dwmapi")] static extern int DwmIsCompositionEnabled(out int on);
+    [DllImport("dwmapi")] static extern int DwmGetWindowAttribute(H h,int attr,out int value,int bytes);
+    [StructLayout(LayoutKind.Sequential)] struct Anim { public int size,on; }
+    [DllImport("user32")] static extern bool SystemParametersInfo(int action,int bytes,ref Anim anim,int flags);
+    [DllImport("user32")] static extern H MonitorFromWindow(H h,uint flags);
+    [StructLayout(LayoutKind.Sequential)] struct MonitorInfo { public int size; public Rect bounds,work; public int flags; }
+    [DllImport("user32")] static extern bool GetMonitorInfoW(H monitor,ref MonitorInfo m);
     [DllImport("user32",CharSet=CharSet.Unicode)] static extern H SendMessageW(H h,int m,H w,string text);
+    [DllImport("user32",CharSet=CharSet.Unicode)] static extern H SendMessageW(H h,int m,H w,StringBuilder text);
     public static void Edit(H dialog,int id,string value){
         if(SendMessageW(GetDlgItem(dialog,id),12,H.Zero,value)==H.Zero)throw new Exception("Edit failed");
+    }
+    public static string Read(H dialog,int id){
+        var text=new StringBuilder(256);
+        SendMessageW(GetDlgItem(dialog,id),13,new H(text.Capacity),text);
+        return text.ToString();
     }
     [DllImport("user32")] public static extern bool PostMessage(H h,int m,int w,int l);
     [DllImport("user32")] static extern H SendMessageTimeoutW(H h,int m,H w,H l,int flags,int ms,out H answer);
 
     public static void Start(string dir){folder=dir; SetThreadDpiAwarenessContext(new H(-4));}
     public static int Dpi(){return GetDpiForWindow(main);}
+    public static string Desktop(){
+        var s=new StringBuilder(256); int actual;
+        GetUserObjectInformation(GetThreadDesktop(GetCurrentThreadId()),2,s,s.Capacity*2,out actual);
+        return s.ToString();
+    }
+    public static string Resources(H process){
+        return String.Format("GDI={0} USER={1}",GetGuiResources(process,0),GetGuiResources(process,1));
+    }
+    static string WindowStyle(H h){
+        int disabled;
+        int hr=DwmGetWindowAttribute(h,3,out disabled,4);
+        return String.Format("style=0x{0:X8} exstyle=0x{1:X8} transitionsDisabled={2} (hr={3:X8})",
+            GetWindowLongW(h,-16),GetWindowLongW(h,-20),hr==0 ? disabled.ToString() : "NA",hr);
+    }
+    public static bool InsideWorkArea(H h){
+        MonitorInfo m=new MonitorInfo();
+        m.size=Marshal.SizeOf(m);
+        Rect r;
+        return GetMonitorInfoW(MonitorFromWindow(h,2),ref m)&&GetWindowRect(h,out r)&&r.l>=m.work.l&&r.t>=m.work.t&&r.r<=m.work.r&&r.b<=m.work.b;
+    }
+    public static string AnimationCheck(){
+        var info=new Anim{size=8};
+        int dwm;
+        if(!SystemParametersInfo(0x48,8,ref info,0)||DwmIsCompositionEnabled(out dwm)!=0)
+            throw new Exception("Cannot query minimize settings");
+        // A regular WS_OVERLAPPEDWINDOW for comparison, only on the test desktop.
+        H basic=CreateWindowEx(0,"STATIC","Window probe",0x10cf0000,30,30,360,200,H.Zero,H.Zero,H.Zero,H.Zero);
+        if(basic==H.Zero)throw new Exception("No reference window");
+        try {
+            string result=String.Format("Desktop={0} minAnimate={1} dwm={2}\nBasic {3}\nApp {4}",Desktop(),info.on,dwm,WindowStyle(basic),WindowStyle(main));
+            foreach(H h in new[]{basic,main}){
+                foreach(int cmd in new[]{0xf020,0xf120}){
+                    H answer;
+                    if(SendMessageTimeoutW(h,274,new H(cmd),H.Zero,2,3000,out answer)==H.Zero || IsIconic(h)!=(cmd==0xf020) || !IsWindowVisible(h))
+                        throw new Exception("SC_MINIMIZE/RESTORE failed");
+                }
+            }
+            return result+"\nSC_MINIMIZE and SC_RESTORE passed";
+        }finally{DestroyWindow(basic);}
+    }
     static int Px(int n){return (int)Math.Round(n*Dpi()/96.0);}
     public static H Find(string cls){
+        return Find(cls,false);
+    }
+    static H Find(string cls,bool skipTransparent){
         H result=H.Zero;
         EnumWindows(delegate(H h,H p){
             int id;
             GetWindowThreadProcessId(h,out id);
             if(id!=pid || !IsWindowVisible(h))return true;
+            if(skipTransparent && (GetWindowLongW(h,-20)&0x20)!=0)return true;
             var name=new StringBuilder(128);
             GetClassName(h,name,128);
             if(name.ToString()!=cls)return true;
@@ -74,6 +158,16 @@ public static class UI {
         SetWindowPos(main,H.Zero,15,15,Px(w),Px(b),20);
         Thread.Sleep(150);
     }
+    public static double ToggleTime(){
+        Rect r;GetClientRect(main,out r);
+        int p=Pack(r.r-Px(300),Px(193));
+        H result;
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        if(SendMessageTimeoutW(main,513,new H(1),new H(p),2,3000,out result)==H.Zero)
+            throw new Exception("Toggle timeout");
+        Sync(main,514,p);
+        return clock.Elapsed.TotalMilliseconds;
+    }
     public static void Click(int x,int y){Click(x,y,false);}
     static void Click(int x,int y,bool monitor){
         Rect r;
@@ -91,6 +185,25 @@ public static class UI {
         }
     }
     static int Pack(int x,int y){return (x&65535)|(y<<16);}
+    public static void TestPicking(H dlg) {
+        foreach(int key in new[]{27,2,1}){
+            Button(dlg,25);
+            H layer=Find("MacroTool.Aim",true);
+            if(layer==H.Zero)throw new Exception("Missing input overlay");
+            Rect r;
+            GetWindowRect(layer,out r);
+            int p=Pack(453-r.l,367-r.t);
+            PostMessage(layer,512,0,p);
+            if(key==27)PostMessage(layer,256,key,0);
+            else {
+                PostMessage(layer,key==1?513:516,key,p);
+                PostMessage(layer,key==1?514:517,0,p);
+            }
+            Thread.Sleep(180);
+            if(Find("MacroTool.Aim")!=H.Zero||Read(dlg,23)!=(key==1?"453":"-40")||Read(dlg,24)!=(key==1?"367":"88"))
+                throw new Exception("Pick result mismatch for "+key);
+        }
+    }
     public static void Button(H dlg,int id){
         H c=GetDlgItem(dlg,id);
         if(c==H.Zero)throw new Exception("Missing button "+id);
@@ -98,7 +211,7 @@ public static class UI {
         Thread.Sleep(150);
     }
     public static void Shot(H h,string name){
-        Thread.Sleep(150);
+        Thread.Sleep(230);
         Rect r;
         GetClientRect(h,out r);
         using(var bmp=new Bitmap(r.r,r.b)){
@@ -108,6 +221,21 @@ public static class UI {
                 finally{g.ReleaseHdc(dc);}
             }
             bmp.Save(folder+"\\"+name+".png",System.Drawing.Imaging.ImageFormat.Png);
+        }
+    }
+    public static void Compare(string name){
+        // Preserve both captures at their original pixel dimensions, with no resizing.
+        using(var a=new Bitmap(System.IO.Path.Combine(folder,"before",name+".png")))
+        using(var b=new Bitmap(System.IO.Path.Combine(folder,name+".png"))){
+            if(a.Size!=b.Size)throw new Exception("Size differs for "+name+" "+a.Size+" "+b.Size);
+            using(var pair=new Bitmap(a.Width*2+16,a.Height)){
+                using(var g=Graphics.FromImage(pair)){
+                    g.Clear(Color.FromArgb(18,18,18));
+                    g.DrawImageUnscaled(a,0,0);
+                    g.DrawImageUnscaled(b,a.Width+16,0);
+                }
+                pair.Save(System.IO.Path.Combine(folder,"compare-"+name+".png"),System.Drawing.Imaging.ImageFormat.Png);
+            }
         }
     }
     public static void PinTest(){

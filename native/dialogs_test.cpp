@@ -37,6 +37,54 @@ int main(){
     assert(summarize(J::array({k,w,u}))[0].kind=="tap");
     assert(summarize(J::array({k,k,u})).size()==3);
     assert(summarize(J::array({a,k,b,u})).size()==4);
+    auto key=[](int vk,bool up=false)->J{
+        return {{"type",up?"key_up":"key_down"},{"vk",vk},{"scan",0},{"extended",false}};
+    };
+    auto d=[&](int vk){return key(vk);};
+    auto uKey=[&](int vk){return key(vk,true);};
+    auto check=[](J rows){
+        auto before=rows.dump();
+        auto result=summarize(rows);
+        int next=0;
+        for(auto& s:result){
+            assert(next==s.start&&s.end>s.start&&!describe(rows,s).empty());
+            next=s.end;
+        }
+        assert(next==int(rows.size())&&!result.back().linked&&rows.dump()==before);
+        return result;
+    };
+    auto ctrl=d(VK_RCONTROL),release=uKey(VK_RCONTROL),shift=d(VK_SHIFT),off=uKey(VK_SHIFT);
+    auto save=check({shift,ctrl,w,d('S'),off,w,release,uKey('S')});
+    assert(save.size()==1&&save[0].kind=="chord"&&save[0].value==L"Ctrl + Shift + S"&&save[0].elapsed==1000000);
+    assert(check({ctrl,d(VK_MENU),d(VK_DELETE),uKey(VK_DELETE),release,uKey(VK_MENU)})[0].value==L"Ctrl + Alt + Delete");
+    assert(check({d(VK_RWIN),d('E'),uKey('E'),uKey(VK_RWIN)})[0].value==L"Win + E");
+    assert(check({d(VK_LMENU),d(VK_F4),uKey(VK_F4),uKey(VK_LMENU)})[0].value==L"Alt + F4");
+    auto pair=check({ctrl,d('C'),uKey('C'),w,d('V'),uKey('V'),release});
+    assert(pair.size()==3&&pair[0].linked&&pair[1].linked&&pair[0].value==L"Ctrl + C"&&pair[2].value==L"Ctrl + V");
+    assert(check({ctrl,w,release})[0].kind=="tap");
+    auto typed=check({shift,d('H'),uKey('H'),off,w,d('I'),uKey('I'),d(VK_OEM_COMMA),uKey(VK_OEM_COMMA),
+        d(' '),uKey(' '),shift,d('W'),uKey('W'),d('1'),uKey('1'),off});
+    assert(typed.size()==1&&typed[0].kind=="text"&&typed[0].value==L"Hi, W!"&&typed[0].elapsed==500000);
+    assert(check({k,u,w,shortWait,k,u}).size()==4);
+    assert(check({k,u,w,shift,shortWait,k,u,off}).size()==3);
+    auto split=check({shift,k,u,w,shortWait,k,u,off});
+    assert(split.size()==4&&split[0].linked&&split[2].linked);
+    for(int code:{VK_TAB,VK_RETURN,VK_BACK,VK_DELETE,VK_LEFT,VK_F5}){
+        auto special=check({k,u,d(code),w,uKey(code),k,u});
+        assert(special.size()==3&&special[1].kind=="tap");
+    }
+    assert(check({k,u,a,b,k,u}).size()==3);
+    assert(check({k,u,ctrl,k,u,release,k,u}).size()==3);
+    assert(check({k,w,w,w,u})[0].elapsed==1500000);
+    for(auto bad:{J::array({k,w,k,u}),J::array({ctrl,k,u}),J::array({k,d('B'),u,uKey('B')}),
+                  J::array({ctrl,k,k,u,release}),J::array({k,move,u}),J::array({u,k}),J::array({k,uKey('A')})}){
+        auto raw=check(bad);
+        assert(raw.size()==bad.size());
+    }
+    J many=J::array();
+    for(int i=0;i<5000;++i){many.push_back(k);many.push_back(u);}
+    auto compact=check(many);
+    assert(compact.size()==1&&compact[0].end==10000&&compact[0].value.back()==L'…');
     J huge=J::array();
     for(int i=0;i<10000;i++) huge.push_back(move);
     auto run=summarize(huge);

@@ -21,8 +21,9 @@ public:
     J drain();
     J endRecord(std::wstring& warning);
     std::wstring check(const J& item, const J& events);
-    void play(const J& item, const J& events);
+    void play(const J& item, const J& events, bool fromHotkey=false);
     Progress progress();
+    Progress endPlay();
     void stop();
     void shutdown();
 private:

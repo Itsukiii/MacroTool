@@ -1,4 +1,7 @@
 #include "engine.h"
+#ifdef ENGINE_TEST
+#include "dialogs.h"
+#endif
 #include <mmsystem.h>
 #include <algorithm>
 #include <array>
@@ -171,7 +174,8 @@ struct Desktop {
     virtual void wait(double ms) {
         WaitForSingleObject(cancel,static_cast<DWORD>(ceil(min(ms,3600000.0))));
     }
-    virtual bool held(const Action& a) const { return GetAsyncKeyState(a.vk)<0; }
+    virtual bool pressed(int vk) const { return GetAsyncKeyState(vk)<0; }
+    virtual bool held(const Action& a) const { return pressed(a.vk); }
     virtual void send(const Action& a,bool release) {
         INPUT i{};
         if (a.key()) {
@@ -277,8 +281,23 @@ class Player {
 public:
     Player(const Plan& plan,Desktop& sink):p(plan),io(sink){}
     Snapshot get() { lock_guard lock(mx); return view; }
-    void run() {
+    void run(int trigger=0,int mods=0) {
         try {
+            if(trigger){
+                auto pressed=[&]{
+                    return io.pressed(trigger)
+                        || ((mods&MOD_CONTROL) && (io.pressed(VK_LCONTROL)||io.pressed(VK_RCONTROL)))
+                        || ((mods&MOD_SHIFT) && (io.pressed(VK_LSHIFT)||io.pressed(VK_RSHIFT)))
+                        || ((mods&MOD_ALT) && (io.pressed(VK_LMENU)||io.pressed(VK_RMENU)))
+                        || ((mods&MOD_WIN) && (io.pressed(VK_LWIN)||io.pressed(VK_RWIN)));
+                };
+                st.label="等待松开执行快捷键";
+                publish();
+                // A low-level key-up callback can run before Windows updates the
+                // async key state. Check it on this worker, never on the UI thread.
+                while(pressed()){guard();io.wait(4);}
+                guard();
+            }
             held.reserve(256);
             target=io.now();
             if (p.delay) {
@@ -360,6 +379,7 @@ struct Capture {
 struct Filter {
     array<bool,256> down{},blocked{},skip{};
     Bindings hotkeys;
+    int initialTrigger=0;
     void seed(bool recordingKeys) {
         for (int k=1;k<=254;++k) {
             if (k==VK_SHIFT || k==VK_CONTROL || k==VK_MENU) continue;
@@ -371,7 +391,8 @@ struct Filter {
         bool repeated=down[vk];
         down[vk]=!up;
         if (blocked[vk] || skip[vk]) {
-            bool handled=blocked[vk];
+            // Suppress trigger auto-repeat but let its original release through.
+            bool handled=blocked[vk] || (!up && vk==initialTrigger);
             if (up) blocked[vk]=skip[vk]=false;
             return handled ? -2 : -1;
         }
@@ -385,12 +406,14 @@ struct Filter {
     }
 };
 struct Session {
-    HWND owner{};
+    HWND owner{},bar{};
     HANDLE stop{};
     Capture cap;
     bool record=false;
 #ifdef ENGINE_TEST
     bool timingOnly=false;
+    bool testOwn=false;
+    int lookups=0;
 #endif
     atomic_bool muted=false, failed=false;
     Filter filter;
@@ -406,7 +429,8 @@ struct Session {
     atomic<unsigned> head=0,tail=0;
     bool finishing=false;
     vector<Sample> pending;
-    array<bool,256> ignored{},held{};
+    array<bool,256> ignored{};
+    unsigned localButtons=0,externalButtons=0;
     long long last=-1;
     static thread_local Session* current;
 
@@ -427,11 +451,11 @@ struct Session {
     static long long stamp() {
         return chrono::duration_cast<chrono::microseconds>(chrono::steady_clock::now().time_since_epoch()).count();
     }
-    void push(Action a, bool control=false) {
+    void push(Action a, bool control=false, long long time=stamp()) {
         if (finishing || muted.load(memory_order_relaxed)) return;
         auto pos=head.load(memory_order_relaxed);
         if (pos-tail.load(memory_order_acquire)>=samples.size()) { finish(true); return; }
-        samples[pos%samples.size()]={a,stamp(),control};
+        samples[pos%samples.size()]={a,time,control};
         head.store(pos+1,memory_order_release);
     }
     bool keyboard(const KBDLLHOOKSTRUCT& k) {
@@ -454,20 +478,39 @@ struct Session {
         }
         return false;
     }
+    bool own(POINT p,bool freeMove=false) {
+#ifdef ENGINE_TEST
+        ++lookups;
+        return testOwn;
+#else
+        // The hook thread has no application windows. For ordinary moves
+        // outside our two windows avoid a desktop hit test entirely.
+        if(freeMove) {
+            auto contains=[&](HWND w){
+                RECT r;
+                return w && GetWindowRect(w,&r) && PtInRect(&r,p) && IsWindowVisible(w);
+            };
+            if(!contains(owner)&&!contains(bar))return false;
+        }
+        return inProcess(WindowFromPoint(p));
+#endif
+    }
     void mouse(WPARAM msg,const MSLLHOOKSTRUCT& m) {
-        if (m.flags&LLMHF_INJECTED || m.dwExtraInfo==tag || muted) return;
+        if (m.flags&LLMHF_INJECTED || m.dwExtraInfo==tag || muted || finishing) return;
+        if (msg==WM_MOUSEMOVE && !cap.move) return;
+        auto time=stamp();
         Action a;
         a.x=m.pt.x; a.y=m.pt.y;
         if (msg==WM_MOUSEMOVE) {
-            if (!cap.move) return;
+            if (!externalButtons && (localButtons || own(m.pt,true))) return;
             a.type=Move;
         } else if (msg==WM_MOUSEWHEEL || msg==WM_MOUSEHWHEEL) {
-            if (!cap.wheel) return;
+            if (!cap.wheel || own(m.pt)) return;
             a.type=Wheel; a.horizontal=msg==WM_MOUSEHWHEEL;
             a.delta=static_cast<short>(HIWORD(m.mouseData));
             if (!a.delta) return;
         } else {
-            if (!cap.buttons) return;
+            if (!cap.buttons && !cap.move) return;
             switch(msg) {
             case WM_LBUTTONDOWN: case WM_LBUTTONUP: a.vk=VK_LBUTTON; break;
             case WM_RBUTTONDOWN: case WM_RBUTTONUP: a.vk=VK_RBUTTON; break;
@@ -476,8 +519,20 @@ struct Session {
             default: return;
             }
             a.type=msg==WM_LBUTTONDOWN || msg==WM_RBUTTONDOWN || msg==WM_MBUTTONDOWN || msg==WM_XBUTTONDOWN ? Down : Up;
+            // Decide at press time. A popup can disappear even before the
+            // next up, and a captured drag may cross another process.
+            unsigned bit=1u<<a.vk;
+            if(a.type==Down){
+                if(own(m.pt)){localButtons|=bit;return;}
+                externalButtons|=bit;
+            } else {
+                localButtons&=~bit;
+                if(!(externalButtons&bit))return;
+                externalButtons&=~bit;
+            }
+            if (!cap.buttons) return;
         }
-        push(a);
+        push(a,false,time);
     }
     static LRESULT CALLBACK keyProc(int code,WPARAM w,LPARAM l) {
 #ifdef ENGINE_TEST
@@ -497,19 +552,20 @@ struct Session {
         bool needMouse=record && (cap.buttons || cap.wheel || cap.move);
         bool needKeys=(record && (cap.keyboard || filter.hotkeys[0].vk)) || filter.hotkeys[1].vk;
         if (!needMouse && !needKeys) return;
+        if (needMouse && cap.move)bar=FindWindowW(L"MacroTool.Bar",nullptr);
         if (record) samples.resize(65536);
         pump=thread([this,needMouse,needKeys]{
             current=this;
             tid=GetCurrentThreadId();
             MSG msg{};
             PeekMessageW(&msg,nullptr,0,0,PM_NOREMOVE);
-#ifdef ENGINE_TEST
-            if (!timingOnly)
-#endif
-                if (needKeys) filter.seed(record && cap.keyboard);
             HMODULE mod=GetModuleHandleW(nullptr);
             HHOOK kb=needKeys ? SetWindowsHookExW(WH_KEYBOARD_LL,keyProc,mod,0) : nullptr;
             if (needKeys && !kb) error=GetLastError();
+#ifdef ENGINE_TEST
+            if (!timingOnly)
+#endif
+                if (kb) filter.seed(record && cap.keyboard);
             HHOOK ms=needMouse ? SetWindowsHookExW(WH_MOUSE_LL,mouseProc,mod,0) : nullptr;
             if (needMouse && !ms) error=GetLastError();
             { lock_guard lock(startup); ready=true; }
@@ -551,7 +607,7 @@ struct Session {
         }
         pending.clear();
     }
-    J drain(bool final,bool test=false) {
+    J drain(bool final) {
         J out=J::array();
         auto end=head.load(memory_order_acquire);
         while (tail.load(memory_order_relaxed)!=end) {
@@ -564,13 +620,6 @@ struct Session {
                 if (!a.down()) ignored[a.vk]=false;
                 continue;
             }
-            if (!a.key() && !test && inProcess(WindowFromPoint({a.x,a.y}))) {
-                if (a.type==Down) ignored[a.vk]=true;
-                if (a.type==Move) {
-                    if (none_of(held.begin(),held.begin()+7,[](bool b){return b;})) continue;
-                } else if (a.type!=Up || !held[a.vk]) continue;
-            }
-            if (a.vk) held[a.vk]=a.down();
             // Delay bare modifiers until it is known whether they belong to a control chord.
             if ((a.type==KeyDown && modifier(a.vk)) || (!pending.empty() && a.type==Move)) {
                 pending.push_back(s);
@@ -628,7 +677,7 @@ struct Engine::State {
         if (muted || input) return {};
         return install(configured);
     }
-    void listen(bool recording, Capture cap={}) {
+    void listen(bool recording, Capture cap={}, int trigger=0) {
         if (input || worker.joinable() || muted) throw runtime_error("已有任务进行中");
         if (!desktop.cancel) throw runtime_error("无法创建停止信号");
         ResetEvent(desktop.cancel);
@@ -637,6 +686,7 @@ struct Engine::State {
         fresh->record=recording;
         fresh->stop=desktop.cancel;
         fresh->filter.hotkeys=active;
+        fresh->filter.initialTrigger=trigger;
         fresh->cap=cap;
 #ifdef ENGINE_TEST
         // Tests call the filter directly; installed hooks must never read real input.
@@ -700,17 +750,18 @@ J Engine::endRecord(wstring& warning) {
     return rec->drain(true);
 }
 wstring Engine::check(const J& item,const J& events) { return wide(prepare(item,events).missing); }
-void Engine::play(const J& item,const J& events) {
+void Engine::play(const J& item,const J& events,bool fromHotkey) {
     auto& s=*state;
     if (s.input || s.worker.joinable()) throw runtime_error("已有任务进行中");
     s.plan=make_unique<Plan>(prepare(item,events));
     s.player=make_unique<Player>(*s.plan,s.desktop);
-    s.listen(false);
+    auto trigger=fromHotkey?s.active[1]:Binding{};
+    s.listen(false,{},trigger.vk);
     s.done=false;
     try {
-        s.worker=thread([&s]{
+        s.worker=thread([&s,trigger]{
             auto period=timeBeginPeriod(1)==TIMERR_NOERROR;
-            s.player->run();
+            s.player->run(trigger.vk,trigger.mods);
             if (period) timeEndPeriod(1);
             s.done.store(true,memory_order_release);
         });
@@ -723,14 +774,21 @@ void Engine::play(const J& item,const J& events) {
 void Engine::stop() {
     if (state->desktop.cancel) SetEvent(state->desktop.cancel);
 }
+Progress Engine::endPlay() {
+    auto& s=*state;
+    if(!s.worker.joinable())return s.last;
+    stop();
+    s.worker.join();
+    return progress();
+}
 Progress Engine::progress() {
     auto& s=*state;
-    if (!s.worker.joinable()) return s.last;
+    if (!s.input || s.input->record) return s.last;
     bool finished=s.done.load(memory_order_acquire);
     Snapshot v=s.player->get();
     Progress output{!finished,v.row,wide(v.label),wide(v.error)};
     if (finished) {
-        s.worker.join();
+        if(s.worker.joinable())s.worker.join();
         s.input.reset();
         s.player.reset();
         s.plan.reset();
@@ -798,7 +856,7 @@ void engine_unit_tests() {
         s.mouse(WM_MOUSEWHEEL,m);
         m.mouseData=MAKELONG(0,120);
         s.mouse(WM_MOUSEHWHEEL,m);
-        auto rows=s.drain(false,true);
+        auto rows=s.drain(false);
         J inputs=J::array();
         for (auto& a:rows) if (a["type"]!="wait") inputs.push_back(a);
         assert(inputs.size()==size_t(4+cycle%2));
@@ -813,7 +871,7 @@ void engine_unit_tests() {
         assert(!s.keyboard(key) && !s.finishing);
         key.flags=0;
         assert(s.keyboard(key) && s.finishing);
-        assert(s.drain(true,true).empty());
+        assert(s.drain(true).empty());
     }
     {
         Session s;
@@ -837,6 +895,67 @@ void engine_unit_tests() {
         assert(s.keyboard(key) && s.finishing);
     }
     {
+        // A popup dismisses itself on down and reveals MacroTool before drain.
+        Session s;
+        s.samples.resize(256);
+        s.cap={true,true,true,false};
+        MSLLHOOKSTRUCT m{};
+        m.pt={-500,320};
+        s.mouse(WM_LBUTTONDOWN,m);
+        s.testOwn=true;
+        m.pt.x=20;
+        s.mouse(WM_MOUSEMOVE,m);
+        s.mouse(WM_LBUTTONUP,m);
+        auto rows=s.drain(false);
+        vector<string> types;
+        for(auto& a:rows)if(a["type"]!="wait")types.push_back(a["type"]);
+        assert(types==vector<string>({"down","move","up"}) && s.lookups==1);
+        // A main window or floating stop button vanishes before we drain.
+        s.mouse(WM_LBUTTONDOWN,m);
+        s.testOwn=false;
+        s.mouse(WM_MOUSEMOVE,m);
+        s.mouse(WM_LBUTTONUP,m);
+        assert(s.drain(true).empty() && s.lookups==2);
+        // Ownership and original timestamps survive a UI timer tick mid-drag.
+        s.cap.move=false;
+        s.mouse(WM_RBUTTONDOWN,m);
+        auto down=s.drain(false);
+        assert(!down.empty() && down.back()["type"]=="down");
+        auto before=s.last;
+        s.testOwn=true;
+        for(int i=0;i<10000;++i)s.mouse(WM_MOUSEMOVE,m);
+        s.mouse(WM_RBUTTONUP,m);
+        auto after=s.samples[s.head.load()-1].time;
+        auto up=s.drain(true);
+        assert(up.size()==2 && up[0]["duration_us"]==after-before && up[1]["type"]=="up");
+        assert(s.lookups==3);
+        m.mouseData=MAKELONG(0,120);
+        s.mouse(WM_MOUSEWHEEL,m);
+        s.testOwn=false;
+        s.mouse(WM_MOUSEWHEEL,m);
+        s.testOwn=true;
+        auto wheel=s.drain(true);
+        assert(wheel.back()["type"]=="wheel" && s.lookups==5);
+        puts("Press-time attribution: window change, own stop/hidden, cross-window drag, wheel OK");
+    }
+    {
+        Session s;
+        s.stop=cancel;
+        ResetEvent(cancel);
+        auto& f=s.filter;
+        f.hotkeys[1].vk=VK_F8;
+        f.hotkeys[1].mods=MOD_CONTROL;
+        f.initialTrigger=VK_F8;
+        f.down[VK_RCONTROL]=f.skip[VK_RCONTROL]=f.down[VK_F8]=f.skip[VK_F8]=true;
+        KBDLLHOOKSTRUCT k{};k.vkCode=VK_F8;
+        assert(s.keyboard(k) && !s.finishing);
+        k.flags=LLKHF_UP;
+        assert(!s.keyboard(k) && !s.finishing);
+        k.flags=0;
+        assert(s.keyboard(k) && WaitForSingleObject(cancel,0)==WAIT_OBJECT_0);
+        ResetEvent(cancel);
+    }
+    {
         Session s;
         s.samples.resize(65536);
         Action mod; mod.type=KeyDown; mod.vk=VK_LCONTROL;
@@ -845,17 +964,26 @@ void engine_unit_tests() {
         mod.type=KeyUp; s.push(mod);
         mod.type=KeyDown; s.push(mod); s.push({},true);
         mod.type=KeyUp; s.push(mod);
-        auto rows=s.drain(false,true);
+        auto rows=s.drain(false);
         int n=0;
         for (const auto& a:rows) n+=a.contains("vk");
         assert(n==4);
+        s.cap={true,true,true,true};
+        MSLLHOOKSTRUCT m{};
         auto begin=Session::stamp();
-        for (int i=0;i<10000;++i) s.push({Move,i,0});
-        rows=s.drain(true,true);
+        s.mouse(WM_LBUTTONDOWN,m);
+        for (int i=0;i<10000;++i) {
+            m.pt.x=i;
+            s.mouse(WM_MOUSEMOVE,m);
+        }
+        s.mouse(WM_LBUTTONUP,m);
+        auto queued=Session::stamp();
+        assert(s.lookups==1);
+        rows=s.drain(true);
         int x=0;
-        for (const auto& a:rows) if (a.contains("x")) assert(a.at("x")==x++);
-        assert(x==10000 && rows.back()["x"]==9999 && s.drain(true,true).empty());
-        printf("Recording: four sessions, 10000 moves captured and drained in %lld us (synthetic)\n",Session::stamp()-begin);
+        for (const auto& a:rows) if (a["type"]=="move") assert(a.at("x")==x++);
+        assert(x==10000 && rows.back()["type"]=="up" && s.drain(true).empty());
+        printf("Recording: four sessions; synthetic 10000-move drag, one hit test, queued in %lld us, verified in %lld us total\n",queued-begin,Session::stamp()-begin);
     }
     struct Fake final: Desktop {
         explicit Fake(HANDLE c):Desktop(c) { ResetEvent(cancel); }
@@ -863,6 +991,7 @@ void engine_unit_tests() {
         int stopWait=-1, waits=0, released=0;
         bool physical=false;
         vector<int> starts;
+        vector<tuple<double,Type,Key,bool>> trace;
         double now() const override { return time; }
         void wait(double delay) override {
             if (++waits==stopWait) SetEvent(cancel);
@@ -870,6 +999,7 @@ void engine_unit_tests() {
         }
         bool held(const Action&) const override { return physical; }
         void send(const Action& a,bool release) override {
+            trace.emplace_back(time,a.type,a.id(),release);
             if (release) ++released;
             else if (a.down()) starts.push_back(int(time));
         }
@@ -911,7 +1041,76 @@ void engine_unit_tests() {
     J single=events[0]; single["run"]=r;
     single["actions"].push_back({{"type","wait"},{"duration_us",900000}});
     for (const auto& a:events[0]["actions"]) single["actions"].push_back(a);
+    {
+        J example=single;
+        auto& data=example["actions"];data=J::array();
+        for(int code:{162,67,-67,86,-86,-162,160,72,-72,-160,73,-73,13,-13,65,65,-65}){
+            data.push_back({{"type",code>0?"key_down":"key_up"},{"vk",abs(code)},{"scan",0},{"extended",false}});
+            data.push_back({{"type","wait"},{"duration_us",12345}});
+        }
+        auto before=data.dump();
+        Fake first(cancel);assert(first.run(prepare(example,events,true)).error.empty());
+        for(int i=0;i<3;++i){
+            auto spans=summarize(data);
+            assert(spans.size()<data.size());
+            for(auto& s:spans)assert(!describe(data,s).empty());
+            for(int j=0;j<int(data.size());++j)assert(!describe(data,{j,j+1,{}}).empty());
+        }
+        Fake second(cancel);assert(second.run(prepare(example,events,true)).error.empty());
+        assert(before==data.dump()&&first.trace.size()>=17&&first.trace==second.trace&&first.time==second.time);
+    }
     auto e=prepare(single,events,true);
+    {
+        struct TriggerTest: Desktop {
+            explicit TriggerTest(HANDLE c):Desktop(c){ResetEvent(c);}
+            double time=0, first=-1;
+            int modifier=0;
+            bool reverse=false,cancelOnWait=false;
+            double now() const override{return time;}
+            bool pressed(int vk) const override{
+                if (modifier) return vk==modifier && time<40;
+                if (vk==VK_F8) return time<(reverse?80:24);
+                if (vk==VK_LCONTROL) return time<20;
+                if (vk==VK_RCONTROL) return time<(reverse?24:80);
+                return false;
+            }
+            bool held(const Action&) const override{return false;}
+            void wait(double ms) override{
+                time+=ms;
+                if(cancelOnWait)SetEvent(cancel);
+            }
+            void send(const Action& a,bool release) override {
+                assert(!release);
+                if(first<0){assert(a.vk=='A');first=time;}
+            }
+        };
+        auto trial=e;
+        trial.count=1;trial.delay=100;
+        auto& seq=trial.events.at(1).actions;
+        seq={{KeyDown,0,0,'A'},{KeyUp,0,0,'A'}};
+        for(bool reverse:{false,true}){
+            TriggerTest io(cancel);io.reverse=reverse;
+            Player player(trial,io);player.run(VK_F8,MOD_CONTROL);
+            assert(io.first==180 && player.get().error.empty());
+            printf("Ctrl+F8 reverse=%d first A at %.0f ms (expected 180 ms)\n",reverse,io.first);
+        }
+        trial.delay=0;
+        TriggerTest immediate(cancel);
+        Player(trial,immediate).run(VK_F8,MOD_CONTROL);
+        assert(immediate.first==80);
+        for(int key:{VK_LCONTROL,VK_RCONTROL,VK_LMENU,VK_RMENU,VK_LSHIFT,VK_RSHIFT,VK_LWIN,VK_RWIN}){
+            TriggerTest side(cancel);side.modifier=key;
+            Player(trial,side).run(VK_F8,modifier(key));
+            assert(side.first==40);
+        }
+        TriggerTest button(cancel);
+        Player(trial,button).run();
+        assert(button.first==0);
+        TriggerTest abort(cancel);abort.cancelOnWait=true;
+        Player stopped(trial,abort);stopped.run(VK_F8,MOD_CONTROL);
+        assert(stopped.get().label=="已停止" && abort.first<0);
+        ResetEvent(cancel);
+    }
     e.interval=3000; e.speed=2;
     Fake test(cancel); test.run(e);
     assert(test.time==4100 && test.starts[2]==3550);
@@ -954,4 +1153,3 @@ void engine_unit_tests() {
     CloseHandle(cancel);
 }
 #endif
-

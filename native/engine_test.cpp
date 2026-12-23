@@ -37,8 +37,10 @@ int main() {
         double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
         assert(ms<500);
         printf("%s stop latency %.2f ms\n",countdown?"countdown":"60s wait",ms);
+        e.play(waitOnly,J::array());
+        auto closed=e.endPlay();
+        assert(!closed.running && closed.error.empty() && !e.progress().running);
     }
     e.shutdown();
     DestroyWindow(h);
 }
-

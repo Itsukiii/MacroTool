@@ -5,7 +5,8 @@
 #include <dwmapi.h>
 #include <uxtheme.h>
 #pragma comment(lib,"uxtheme.lib")
-#include <wincodec.h>
+#include <map>
+#include "popup.h"
 #include <algorithm>
 #include <array>
 #include <climits>
@@ -57,6 +58,136 @@ TimeUS duration(const J& rows,int start,int end){
     for(int i=start;i<end;i++) n+=rows[i].value("duration_us",0LL);
     return n;
 }
+constexpr TimeUS typingGapUs=500'000;
+enum Mod { Ctrl=1, Alt=2, Shift=4, Win=8 };
+int modifier(int vk){
+    switch(vk){
+    case VK_CONTROL:case VK_LCONTROL:case VK_RCONTROL:return Ctrl;
+    case VK_MENU:case VK_LMENU:case VK_RMENU:return Alt;
+    case VK_SHIFT:case VK_LSHIFT:case VK_RSHIFT:return Shift;
+    case VK_LWIN:case VK_RWIN:return Win;
+    default:return 0;
+    }
+}
+// A keycap sequence only. The recording contains no layout, IME or lock state.
+wchar_t keycap(int vk,bool shifted){
+    if(vk>='A'&&vk<='Z')return wchar_t(shifted?vk:vk+32);
+    if(vk>='0'&&vk<='9')return shifted?L")!@#$%^&*("[vk-'0']:wchar_t(vk);
+    if(vk==VK_SPACE)return L' ';
+    if(vk>=VK_OEM_1&&vk<=VK_OEM_3)return (shifted?L":+<_>?~":L";=,-./\x60")[vk-VK_OEM_1];
+    if(vk>=VK_OEM_4&&vk<=VK_OEM_7)return (shifted?L"{|}\"":L"[\\]'")[vk-VK_OEM_4];
+    return 0;
+}
+wstring keyLabel(const J& a,int mods){
+    wstring name;
+    if(mods&Ctrl)name+=L"Ctrl + ";
+    if(mods&Alt)name+=L"Alt + ";
+    if(mods&Shift)name+=L"Shift + ";
+    if(mods&Win)name+=L"Win + ";
+    int vk=a.at("vk");
+    if(vk==VK_DELETE)return name+L"Delete";
+    if(vk==VK_RETURN)return name+L"Enter";
+    if(vk==VK_SPACE)return name+L"Space";
+    if(auto ch=keycap(vk,false))return name+wchar_t(vk>='A'&&vk<='Z'?vk:ch);
+    return name+keyText(a);
+}
+
+struct Keys {
+    const J& rows;
+    std::vector<Span>& out;
+    int previous=-1,up=-1;
+    wchar_t preceding=0;
+    struct Stroke { int down,up,mods; };
+    std::vector<Stroke> strokes;
+
+    void append(Stroke k,int start,int end,bool linked){
+        const auto& a=rows[k.down];
+        wchar_t ch=(k.mods&~Shift)?0:keycap(a.at("vk"),k.mods&Shift);
+        TimeUS gap=0;
+        if(ch&&preceding){
+            // Measure between base keys, including any Shift transitions.
+            int j=up+1;
+            for(;j<k.down;++j){
+                if(rows[j].at("type")=="wait")gap+=rows[j].at("duration_us").get<TimeUS>();
+                else if(j>=out[previous].end&&j<start)break;
+            }
+            if(j==k.down&&gap<=typingGapUs){
+                out.resize(previous+1);
+                auto& s=out.back();
+                if(s.kind!="text"){s.kind="text";s.value=preceding;}
+                if(s.value.size()<256)s.value+=ch;
+                else if(s.value.size()==256)s.value+=L'…';
+                s.elapsed+=duration(rows,s.end,end);
+                s.end=end;s.linked=linked;
+                up=k.up;preceding=ch;
+                return;
+            }
+        }
+        previous=int(out.size());up=k.up;preceding=ch;
+        out.push_back({start,end,k.mods?"chord":"tap",keyLabel(a,k.mods),duration(rows,start,end),linked});
+    }
+
+    // Commit only after every key is paired. Reject repeats and overlapping bases.
+    int block(int start){
+        strokes.clear();
+        std::array<int,16> held{};
+        int mods=0,base=-1;
+        for(int i=start;i<int(rows.size());++i){
+            const auto& a=rows[i];
+            const auto& t=a.at("type");
+            if(t=="wait")continue;
+            if(t!="key_down"&&t!="key_up")break;
+            int vk=a.at("vk"),m=modifier(vk);
+            if(vk==VK_PROCESSKEY||vk==VK_PACKET||vk==0||vk==255)break;
+            if(t=="key_down"){
+                if(base>=0)break;
+                if(m){
+                    if(mods&m)break;
+                    held[m]=i;mods|=m;
+                }else{
+                    base=i;
+                    strokes.push_back({i,-1,mods});
+                }
+                continue;
+            }
+            int down=m?held[m]:base;
+            if((m&&!(mods&m))||down<0||inputId(rows[down])!=inputId(a))break;
+            if(m){
+                if(strokes.empty()&&down==start&&mods==m){
+                    append({down,i,0},start,i+1,false);return i+1;
+                }
+                if(strokes.empty()||held[m]>strokes.back().down)break;
+                mods&=~m;
+            }else{
+                strokes.back().up=i;base=-1;
+            }
+            if(mods||base>=0)continue;
+            int pos=start;
+            for(int p=0;p<int(strokes.size());++p){
+                auto k=strokes[p];
+                bool shared=p+1<int(strokes.size());
+                int end=i+1;
+                if(shared){
+                    end=k.up+1;
+                    int last=end;
+                    for(int j=end;j<strokes[p+1].down;++j){
+                        if(rows[j].at("type")=="key_down")break;
+                        if(rows[j].at("type")=="key_up")last=j+1;
+                    }
+                    end=last;
+                }
+                append(k,pos,end,shared);
+                pos=end;
+                while(shared&&rows[pos].at("type")=="wait"){
+                    out.push_back({pos,pos+1,"",{},0,true});++pos;
+                }
+            }
+            return i+1;
+        }
+        return start;
+    }
+};
+
 bool displaced(const J& a,const J& b,int tx,int ty){
     return std::abs(a.at("x").get<TimeUS>()-b.at("x").get<TimeUS>())>tx ||
            std::abs(a.at("y").get<TimeUS>()-b.at("y").get<TimeUS>())>ty;
@@ -65,6 +196,7 @@ bool displaced(const J& a,const J& b,int tx,int ty){
 
 std::vector<Span> summarize(const J& rows) {
     std::vector<Span> out;
+    Keys keys{rows,out};
     std::set<string> held;
     const int n=int(rows.size()), dx=GetSystemMetrics(SM_CXDOUBLECLK)/2,dy=GetSystemMetrics(SM_CYDOUBLECLK)/2;
     const auto limit=1000LL*GetDoubleClickTime();
@@ -73,21 +205,24 @@ std::vector<Span> summarize(const J& rows) {
         const auto& t=a.at("type");
         if(t=="down"||t=="key_down"){
             auto id=inputId(a);
-            if(held.empty()){
+            if(held.empty()&&t=="key_down"){
+                int end=keys.block(i);
+                if(end>i){i=end;continue;}
+            }
+            if(held.empty()&&t=="down"){
                 int j=i+1;
                 bool moves=false,drag=false;
                 for(;j<n;j++){
                     const J& b=rows[j];
                     if(b.at("type")=="wait")continue;
-                    if(t=="down"&&b.at("type")=="move"){
+                    if(b.at("type")=="move"){
                         moves=true;
                         drag|=displaced(a,b,2,2);
                     } else break;
                 }
-                if(j<n&&(rows[j].at("type")=="up"||rows[j].at("type")=="key_up")&&inputId(rows[j])==id){
+                if(j<n&&rows[j].at("type")=="up"&&inputId(rows[j])==id){
                     string kind;
-                    if(t=="key_down") kind="tap";
-                    else if(drag||displaced(a,rows[j],0,0))kind=moves?"drag":"endpoints";
+                    if(drag||displaced(a,rows[j],0,0))kind=moves?"drag":"endpoints";
                     else kind=duration(rows,i,j)<500000?"click":"hold";
                     int start=i;
                     if(kind=="click"){
@@ -123,17 +258,24 @@ std::vector<Span> summarize(const J& rows) {
         out.push_back({i,i+1,""});
         ++i;
     }
+    for(auto& s:out){
+        if(s.kind=="text"&&s.value.find_first_not_of(L' ')==wstring::npos)
+            s.value=L"Space × "+to_wstring(s.value.size());
+    }
     return out;
 }
 
 wstring describe(const J& rows,const Span& s){
     const J& a=rows[s.start];
     const string& kind=s.kind.empty()?a.at("type").get_ref<const string&>():s.kind;
+    if(!s.value.empty()){
+        wstring label=s.kind=="text"?L"连续输入":s.kind=="chord"?L"组合键":L"按键";
+        return label+L"　"+s.value+(s.kind=="text"?L"　美式键位":L"")+L"　"+millis(s.elapsed)+L" ms";
+    }
     const TimeUS us=duration(rows,s.start,s.end);
     if(kind=="wait") return L"等待　"+millis(us)+L" ms";
     if(a.contains("vk")){
         const auto name=keyText(a);
-        if(kind=="tap") return name+L" 敲击　按住 "+millis(us)+L" ms";
         return name+(kind=="key_down"?L" 按下":L" 抬起")+L"　VK "+to_wstring(a.at("vk").get<int>())+
                L"　SC "+to_wstring(a.at("scan").get<int>())+(a.value("extended",false)?L"　扩展":L"");
     }
@@ -274,13 +416,12 @@ struct Overlay {
 };
 std::optional<Overlay> active;
 void alert(HWND h, const wstring& msg){
-    MessageBoxW(h,msg.c_str(),L"MacroTool",MB_OK|MB_ICONWARNING);
+    confirm(h,msg,MB_OK|MB_ICONWARNING);
 }
 bool pick(HWND dialog, POINT& p){
     clearPreview();
     if(!GetCursorPos(&p)){
-        alert(dialog,L"无法读取当前桌面指针，请手动填写坐标。");
-        return false;
+        RECT r{};GetWindowRect(dialog,&r);p={(r.left+r.right)/2,(r.top+r.bottom)/2};
     }
     Overlay cover;
     ShowWindow(dialog,SW_HIDE);
@@ -321,7 +462,7 @@ void preview(int x,int y){
 
 
 namespace {
-constexpr COLORREF BG=RGB(41,41,41), TEXT=RGB(238,238,238), ACCENT=RGB(243,185,104), FIELD=RGB(68,68,68);
+constexpr COLORREF BG=RGB(41,42,45), FIELD=RGB(53,54,57);
 enum Control {Main=10, Clear1, Play, Clear2, Floating, AutoRecord, AutoPlay, Behavior, Folder, Github,
               Tray, ExitApp, Remember, InputX, InputY, SelectPoint, Mouse, Physical, Wheel, Delta, Delay, Hold, Gap,
               Search, Choices, Unit, Extra=100};
@@ -354,171 +495,295 @@ TimeUS decimal(wstring s,int places,TimeUS lo,TimeUS hi){
     return result;
 }
 
-void tree(HDC dc, int x, int y,int height){
-    auto module=GetModuleHandleW(nullptr);
-    HRSRC src=FindResourceW(module,MAKEINTRESOURCEW(103),RT_RCDATA);
-    if(!src)return;
-    IWICImagingFactory* factory=nullptr;
-    IWICStream* stream=nullptr;
-    IWICBitmapDecoder* dec=nullptr;
-    IWICBitmapFrameDecode* frame=nullptr;
-    IWICFormatConverter* cv=nullptr;
-    UINT w=0,h=0;
-    if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)))&&
-       SUCCEEDED(factory->CreateStream(&stream))&&
-       SUCCEEDED(stream->InitializeFromMemory((BYTE*)LockResource(LoadResource(module,src)),SizeofResource(module,src)))&&
-       SUCCEEDED(factory->CreateDecoderFromStream(stream,nullptr,WICDecodeMetadataCacheOnLoad,&dec))&&
-       SUCCEEDED(dec->GetFrame(0,&frame))&& SUCCEEDED(factory->CreateFormatConverter(&cv))&&
-       SUCCEEDED(cv->Initialize(frame,GUID_WICPixelFormat32bppPBGRA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom))&&
-       SUCCEEDED(cv->GetSize(&w,&h))&&w&&h){
-        BITMAPINFO info{};
-        info.bmiHeader={sizeof(BITMAPINFOHEADER),LONG(w),-LONG(h),1,32,BI_RGB};
-        void* bits=nullptr;
-        HBITMAP bm=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&bits,nullptr,0);
-        if(bm&&SUCCEEDED(cv->CopyPixels(nullptr,w*4,w*h*4,(BYTE*)bits))){
-            HDC mem=CreateCompatibleDC(dc);
-            HGDIOBJ prior=SelectObject(mem,bm);
-            AlphaBlend(dc,x,y,MulDiv(w,height,h),height,mem,0,0,w,h,{AC_SRC_OVER,0,255,AC_SRC_ALPHA});
-            SelectObject(mem,prior); DeleteDC(mem);
-        }
-        if(bm) DeleteObject(bm);
-    }
-    if(cv)cv->Release();
-    if(frame)frame->Release();
-    if(dec)dec->Release();
-    if(stream)stream->Release();
-    if(factory)factory->Release();
-}
-
-void githubMark(HDC dc, int x, int y, int side,COLORREF bg){
-    int state=SaveDC(dc);
-    SetMapMode(dc,MM_ANISOTROPIC);
-    SetWindowExtEx(dc,100,100,nullptr);
-    SetViewportExtEx(dc,side,side,nullptr);
-    SetViewportOrgEx(dc,x,y,nullptr);
-    SelectObject(dc,GetStockObject(DC_BRUSH));
-    SelectObject(dc,GetStockObject(NULL_PEN));
-    SetDCBrushColor(dc,TEXT);
-    Ellipse(dc,0,0,100,100);
-    SetDCBrushColor(dc,bg);
-    POINT silhouette[]={{20,39},{20,17},{37,26},{63,26},{80,17},{80,39}};
-    Polygon(dc,silhouette,6);
-    RoundRect(dc,16,24,84,72,49,43);
-    RoundRect(dc,36,64,64,112,21,24);
-    HPEN stroke=CreatePen(PS_SOLID,std::max(2,side/5),bg);
-    SelectObject(dc,stroke);
-    POINT tail[]={{42,83},{16,88},{26,72},{13,72}};
-    PolyBezier(dc,tail,4);
-    RestoreDC(dc,state); DeleteObject(stroke);
-}
-
 struct Form {
+    enum Role { Caption, Edit, Button, Check, Combo, Heading, Subtle, List, Message };
+    struct Part {
+        Box box{};
+        Role role=Caption;
+        std::vector<wstring> options;
+        int selected=0;
+        bool hover=false;
+        float glow=0;
+        ULONGLONG changed=0;
+    };
     HWND h=nullptr;
-    DWORD dpi=96;
+    int dpi=96,width=440,height=250,footerY=0,defaultButton=IDOK;
+    bool focusDefault=false;
     HFONT font=nullptr;
-    HBRUSH back=CreateSolidBrush(BG), field=CreateSolidBrush(FIELD);
-    int width=440,height=250;
-    virtual ~Form(){ if(font)DeleteObject(font); DeleteObject(back); DeleteObject(field); }
+    HBRUSH back=CreateSolidBrush(BG),field=CreateSolidBrush(FIELD),list=CreateSolidBrush(RGB(34,35,38));
+    Canvas cv;
+    std::map<HWND,Part> parts;
+    BOOL animate=FALSE;
+
+    virtual ~Form(){if(font)DeleteObject(font);DeleteObject(back);DeleteObject(field);DeleteObject(list);}
+    virtual void init()=0;
+    virtual void command(int id,int code)=0;
+    virtual void paint(){}
+    virtual bool capture(int,UINT,LPARAM){return false;}
     int px(int x)const{return MulDiv(x,dpi,96);}
     HWND item(int id)const{return GetDlgItem(h,id);}
     void set(int id,const wstring& s){ SetWindowTextW(item(id),s.c_str()); }
-    int sel(int id)const{return (int)SendMessageW(item(id),CB_GETCURSEL,0,0);}
+    int sel(int id){return parts.at(item(id)).selected;}
     void show(int id,bool visible){ShowWindow(item(id),visible?SW_SHOWNA:SW_HIDE);}
-    HWND add(const wchar_t* cls,int id,const wstring& value,int x,int y,int w,int ht,DWORD style=0){
-        HWND c=CreateWindowExW(0,cls,value.c_str(),WS_CHILD|WS_VISIBLE|style,px(x),px(y),px(w),px(ht),
+    unsigned base(const Part& p)const{return p.box.y>=footerY && footerY?dark:panel;}
+    void place(HWND c,Part& p){
+        Box b=p.box;
+        if(p.role==Edit){b.x+=10;b.w-=20;b.y+=6;b.h=20;}
+        SetWindowPos(c,nullptr,px(b.x),px(b.y),px(b.w),px(b.h),SWP_NOZORDER|SWP_NOACTIVATE);
+        SendMessageW(c,WM_SETFONT,(WPARAM)font,FALSE);
+        if(p.role==List)SendMessageW(c,LB_SETITEMHEIGHT,0,px(34));
+    }
+    void rescale(int scale){
+        dpi=scale;
+        auto old=font;
+        font=CreateFontW(-px(14),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei UI");
+        for(auto& [c,p]:parts)place(c,p);
+        if(old)DeleteObject(old);
+        if(cv.rt)cv.reset();
+    }
+    HWND add(const wchar_t* cls,int id,const wstring& value,Box b,Role role,DWORD style){
+        HWND c=CreateWindowExW(0,cls,value.c_str(),WS_CHILD|WS_VISIBLE|style,0,0,0,0,
                              h,(HMENU)(INT_PTR)id,GetModuleHandleW(nullptr),nullptr);
-        SendMessageW(c,WM_SETFONT,(WPARAM)font,TRUE);
+        if(!c)throw std::runtime_error("控件创建失败。");
+        auto& p=parts[c];p.box=b;p.role=role;
+        place(c,p);
+        if(role==Button||role==Check||role==Combo)SetWindowSubclass(c,onButton,1,(DWORD_PTR)this);
         return c;
     }
     HWND edit(int id,const wstring& s,int x,int y,int w){
-        HWND c=add(L"EDIT",id,s,x,y,w,26,WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL);
-        SendMessageW(c,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(px(6),px(6)));
-        return c;
+        return add(L"EDIT",id,s,{x,y,w,32},Edit,WS_TABSTOP|ES_AUTOHSCROLL);
     }
-    HWND label(const wstring& s,int x,int y,int w,int id=-1){
-        return add(L"STATIC",id,s,x,y,w,26,SS_CENTERIMAGE|SS_NOPREFIX);
+    HWND label(const wstring& s,int x,int y,int w,int id=-1,Role role=Caption,int ht=32){
+        return add(L"STATIC",id,s,{x,y,w,ht},role,SS_OWNERDRAW|SS_NOPREFIX);
     }
-    HWND button(int id,const wstring& s,int x,int y,int w,int ht=30){
-        return add(L"BUTTON",id,s,x,y,w,ht,WS_TABSTOP|BS_OWNERDRAW|BS_NOTIFY);
+    HWND button(int id,const wstring& s,int x,int y,int w,int ht=32){
+        return add(L"BUTTON",id,s,{x,y,w,ht},Button,WS_TABSTOP|BS_OWNERDRAW|BS_NOTIFY);
     }
-    void checkBox(int id,const wstring& s,int x,int y,bool on){
-        HWND b=add(L"BUTTON",id,s,x,y,width-x-16,26,WS_TABSTOP|BS_AUTOCHECKBOX);
-        SetWindowTheme(b,L"",L"");
+    void checkBox(int id,const wstring& s,int x,int y,int w,bool on){
+        HWND b=add(L"BUTTON",id,s,{x,y,w,28},Check,WS_TABSTOP|BS_AUTOCHECKBOX|BS_NOTIFY);
         Button_SetCheck(b,on?BST_CHECKED:BST_UNCHECKED);
     }
     bool checked(int id){return Button_GetCheck(item(id))==BST_CHECKED;}
     HWND combo(int id,int x,int y,int w,const wchar_t* const* list,int n,int at=0){
-        HWND cb=add(L"COMBOBOX",id,L"",x,y,w,320,WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL);
-        SetWindowTheme(cb,L"",L"");
-        for(int i=0;i<n;++i) ComboBox_AddString(cb,list[i]);
-        ComboBox_SetCurSel(cb,at); return cb;
+        HWND c=add(L"BUTTON",id,list[at],{x,y,w,32},Combo,WS_TABSTOP|BS_OWNERDRAW|BS_NOTIFY);
+        auto& p=parts.at(c);
+        p.options.assign(list,list+n);p.selected=at;
+        return c;
+    }
+    void choose(int id){
+        HWND c=item(id);
+        auto& p=parts.at(c);
+        RECT r{};GetWindowRect(c,&r);
+        int n=chooseOption(c,r,p.options,p.selected);
+        if(!IsWindow(c))return;
+        SetFocus(c);
+        if(n>=0 && p.selected!=n){
+            p.selected=n;
+            set(id,p.options[n]);
+            command(id,CBN_SELCHANGE);
+        }
     }
     void footer(int y,const wchar_t* ok=L"确定"){
-        button(IDCANCEL,L"取消",width-195,y,80);
-        button(IDOK,ok,width-104,y,84);
+        footerY=y-14;
+        button(IDCANCEL,L"取消",width-208,y,88);
+        button(IDOK,ok,width-112,y,92);
     }
-    void move(int id,int y,int ht=26){
-        RECT r{};
-        GetWindowRect(item(id),&r);
-        POINT p{r.left,r.top}; ScreenToClient(h,&p);
-        SetWindowPos(item(id),nullptr,p.x,px(y),r.right-r.left,px(ht),SWP_NOZORDER|SWP_NOACTIVATE);
+    void move(int id,int y,int ht=32){
+        HWND c=item(id);
+        auto& p=parts.at(c);p.box.y=y;p.box.h=ht;
+        place(c,p);
     }
-    void size(int newHeight,bool center=false){
+    void size(int newHeight,bool center=false,const RECT* proposed=nullptr){
         height=newHeight;
         RECT r{0,0,px(width),px(height)},owner{};
         AdjustWindowRectExForDpi(&r,DWORD(GetWindowLongPtrW(h,GWL_STYLE)),FALSE,DWORD(GetWindowLongPtrW(h,GWL_EXSTYLE)),dpi);
         HWND parent=GetWindow(h,GW_OWNER);
         GetWindowRect(parent,&owner);
         MONITORINFO mi{sizeof(mi)};
-        GetMonitorInfoW(MonitorFromWindow(parent,MONITOR_DEFAULTTONEAREST),&mi);
+        HMONITOR monitor=proposed?MonitorFromRect(proposed,MONITOR_DEFAULTTONEAREST):MonitorFromWindow(parent,MONITOR_DEFAULTTONEAREST);
+        GetMonitorInfoW(monitor,&mi);
         auto area=mi.rcWork;
         int w=r.right-r.left,ht=r.bottom-r.top;
-        if(IsIconic(parent)||!IsWindowVisible(parent))owner=area;
-        int x=std::max(int(area.left),std::min(int(area.right-w),int(owner.left+owner.right-w)/2));
-        int y=std::max(int(area.top),std::min(int(area.bottom-ht),int(owner.top+owner.bottom-ht)/2));
+        if(!parent||IsIconic(parent)||!IsWindowVisible(parent))owner=area;
+        int x=proposed?proposed->left:(owner.left+owner.right-w)/2;
+        int y=proposed?proposed->top:(owner.top+owner.bottom-ht)/2;
+        x=std::max(int(area.left),std::min(int(area.right-w),x));
+        y=std::max(int(area.top),std::min(int(area.bottom-ht),y));
         SetWindowPos(h,nullptr,x,y,w,ht,SWP_NOACTIVATE|SWP_NOZORDER|(center?0:SWP_NOMOVE));
-    }
-    virtual void init()=0;
-    virtual void command(int id,int code)=0;
-    virtual void paint(HDC){}
-    virtual bool capture(int,UINT,LPARAM){return false;}
-    static LRESULT CALLBACK onKey(HWND c,UINT m,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR data){
-        auto self=(Form*)data;
-        if(m==WM_GETDLGCODE&&GetPropW(c,L"mt-listening"))return DLGC_WANTALLKEYS;
-        if((m==WM_KEYDOWN||m==WM_SYSKEYDOWN)&&GetPropW(c,L"mt-listening")){
-            if(!(lp&(1L<<30)))self->capture(GetDlgCtrlID(c),UINT(wp),lp);
-            return 0;
-        }
-        return DefSubclassProc(c,m,wp,lp);
+        InvalidateRect(h,nullptr,FALSE);
     }
     void listen(int id,bool on){
         if(on){
             SetPropW(item(id),L"mt-listening",(HANDLE)1);
-            SetFocus(item(id)); set(id,L"请按键…");
-        } else RemovePropW(item(id),L"mt-listening");
+            SetFocus(item(id));set(id,L"请按键…");
+        }else RemovePropW(item(id),L"mt-listening");
     }
-    void bindKey(int id){SetWindowSubclass(item(id),onKey,1,(DWORD_PTR)this);}
-    void draw(const DRAWITEMSTRUCT& d){
-        HDC dc=d.hDC; RECT r=d.rcItem;
-        bool primary=d.CtlID==IDOK||d.CtlID==Tray;
-        COLORREF color=primary?ACCENT:FIELD;
-        if(d.itemState&ODS_SELECTED)color=primary?RGB(218,155,78):RGB(86,86,86);
-        SetDCBrushColor(dc,color);
-        SelectObject(dc,GetStockObject(DC_BRUSH));
-        SelectObject(dc,GetStockObject(NULL_PEN));
-        FillRect(dc,&r,back); RoundRect(dc,0,0,r.right,r.bottom,px(7),px(7));
-        SetBkMode(dc,TRANSPARENT);
-        SetTextColor(dc,primary?BG:TEXT);
-        if(d.CtlID==Github){
-            githubMark(dc,px(8),px(6),px(22),color);
-            r.left+=px(24);
+
+    void redraw(HWND c){
+        InvalidateRect(c,nullptr,FALSE);
+        if(animate)SetTimer(h,1,16,nullptr);
+    }
+    void tick(){
+        bool again=false;
+        auto now=GetTickCount64();
+        for(auto& [c,p]:parts){
+            if(p.glow!=float(p.hover)){
+                p.glow=std::clamp(p.glow+(p.hover?.16f:-.16f),0.f,1.f);
+                InvalidateRect(c,nullptr,FALSE);
+                again=true;
+            }
+            if(p.changed){
+                InvalidateRect(c,nullptr,FALSE);
+                if(now-p.changed>=140)p.changed=0;else again=true;
+            }
         }
-        auto value=text(d.hwndItem);
-        DrawTextW(dc,value.c_str(),-1,&r,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX|DT_END_ELLIPSIS);
-        if(d.itemState&ODS_FOCUS)DrawFocusRect(dc,&d.rcItem);
+        if(!again)KillTimer(h,1);
+    }
+    static LRESULT CALLBACK onButton(HWND c,UINT m,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR data){
+        auto& self=*(Form*)data;
+        auto& p=self.parts.at(c);
+        int id=GetDlgCtrlID(c);
+        bool listening=GetPropW(c,L"mt-listening")!=nullptr;
+        if(m==WM_GETDLGCODE){
+            if(listening)return DLGC_WANTALLKEYS;
+            if(p.role==Combo)return DLGC_WANTARROWS|DLGC_BUTTON|((wp==VK_RETURN||wp==VK_F4)?DLGC_WANTMESSAGE:0);
+            if(wp==VK_RETURN)return DLGC_WANTMESSAGE;
+        }
+        if(m==WM_KEYDOWN||m==WM_SYSKEYDOWN){
+            if(listening){
+                if(!(lp&(1L<<30)))self.capture(id,UINT(wp),lp);
+                return 0;
+            }
+            if(wp==VK_RETURN || (p.role==Combo && (wp==VK_DOWN||wp==VK_UP||wp==VK_F4))){
+                if(!(lp&(1L<<30)))PostMessageW(c,BM_CLICK,0,0);
+                return 0;
+            }
+        }
+        if((m==WM_MOUSEMOVE&&!p.hover)||m==WM_MOUSELEAVE){
+            p.hover=m==WM_MOUSEMOVE;
+            if(!self.animate)p.glow=float(p.hover);
+            if(p.hover){TRACKMOUSEEVENT t{sizeof(t),TME_LEAVE,c};TrackMouseEvent(&t);}
+            self.redraw(c);
+        }
+        if(m==WM_KILLFOCUS||m==WM_SETFOCUS||m==WM_UPDATEUISTATE||m==BM_SETSTATE)
+            InvalidateRect(c,nullptr,FALSE);
+        if(p.role==Check){
+            if(m==BM_SETCHECK){
+                auto result=DefSubclassProc(c,m,wp,lp);
+                p.changed=self.animate&&IsWindowVisible(c)?GetTickCount64():0;
+                self.redraw(c);return result;
+            }
+            if(m==WM_ERASEBKGND)return TRUE;
+            if(m==WM_PAINT||m==WM_PRINTCLIENT){
+                PAINTSTRUCT ps{};
+                HDC dc=m==WM_PAINT?BeginPaint(c,&ps):(HDC)wp;
+                RECT r{};GetClientRect(c,&r);
+                self.draw(c,dc,r,Button_GetState(c)&BST_PUSHED?ODS_SELECTED:0);
+                if(m==WM_PAINT)EndPaint(c,&ps);
+                return 0;
+            }
+        }
+        return DefSubclassProc(c,m,wp,lp);
+    }
+
+
+    template<class Paint> void render(HDC dc,RECT r,unsigned bg,Paint paint){
+        if(!dc||r.right<=r.left||r.bottom<=r.top)return;
+        if(!cv.rt)cv.device(false);
+        if(FAILED(cv.rt->BindDC(dc,&r)))return;
+        cv.rt->SetDpi(float(dpi),float(dpi));
+        cv.rt->BeginDraw();cv.rt->Clear(D2D1::ColorF(bg));
+        paint();
+        if(FAILED(cv.rt->EndDraw()))cv.reset();
+    }
+    void draw(HWND c,HDC dc,RECT r,UINT state,int index=-1){
+        if(!parts.count(c))return;
+        auto& p=parts.at(c);
+        int id=GetDlgCtrlID(c);
+        int w=MulDiv(r.right-r.left,96,dpi),ht=MulDiv(r.bottom-r.top,96,dpi);
+        Box b{0,0,w,ht};
+        bool pressed=state&ODS_SELECTED,focus=GetFocus()==c;
+        auto value=text(c);
+        render(dc,r,p.role==List?listBg:base(p),[&]{
+            bool primary=id==IDOK||id==Tray||id==IDYES;
+            bool warn=id==ExitApp;
+            bool key=id==Main||id==Play||id==Physical;
+            bool listening=GetPropW(c,L"mt-listening")!=nullptr;
+            float glow=pressed?1:p.glow;
+            auto surface=mix(fieldBg,pressed?0x48494d:0x404145,glow);
+            auto ink=primary?0x241b10:white;
+            switch(p.role){
+            case Heading:cv.text(b,value,white,1);return;
+            case Subtle:cv.text(b,value,muted,2);return;
+            case Caption:cv.text(b,value);return;
+            case Combo:
+                cv.fill(b,surface,6);
+                cv.text({12,0,w-48,ht},value);
+                cv.icon({w-32,0,24,ht},Icon::Chevron,muted,18);
+                break;
+            case Check:{
+                float progress=p.changed?std::min(1.f,(GetTickCount64()-p.changed)/140.f):1.f;
+                cv.check({3,(ht-16)/2,16,16},checked(id),p.hover,progress);
+                cv.text({28,0,w-28,ht},value,pressed?muted:white);
+                break;
+            }
+            case Button:{
+                auto bg=primary?mix(gold,pressed?0xe4a755:0xffc779,glow):warn?mix(fieldBg,0x643434,glow):surface;
+                if(listening)bg=selectedBg;
+                cv.fill(b,bg,6);
+                Icon icon=id==Github?Icon::Github:id==Folder?Icon::Folder:id==SelectPoint?Icon::Target:Icon::Count;
+                if(icon!=Icon::Count){
+                    int shift=id==Github?13:id==Folder?9:12;
+                    cv.icon({shift,0,22,ht},icon,white,id==Github?20:18);
+                    cv.text({shift+27,0,w-shift-31,ht},value,ink);
+                }else{
+                    if(key&&value==L"未设置")ink=muted;
+                    if(warn)ink=mix(white,0xffc9c5,glow);
+                    cv.text({6,0,w-12,ht},value,listening?gold:ink,primary?4:0,true);
+                }
+                break;
+            }
+            case List:{
+                if(index<0)return;
+                int n=ListBox_GetTextLen(c,index);
+                if(n<0)return;
+                wstring s(n+1,L'\0');
+                s.resize(ListBox_GetText(c,index,s.data()));
+                if(pressed){
+                    cv.fill({3,1,w-6,ht-2},selectedBg,5);
+                    cv.fill({3,8,3,ht-16},gold,1.5f);
+                }
+                auto sep=s.rfind(L"    ·    ID ");
+                if(sep!=wstring::npos){
+                    int tail=std::min(w/2,std::max(70,int(s.size()-sep-9)*8+16));
+                    cv.text({14,0,w-tail-24,ht},s.substr(0,sep));
+                    cv.text({w-tail,0,tail-8,ht},s.substr(sep+9),pressed?gold:muted,3);
+                }else cv.text({14,0,w-24,ht},s);
+                if(!(state&ODS_FOCUS))return;
+                break;
+            }
+            default:return;
+            }
+            if(listening||(focus&&!(SendMessageW(c,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS)))
+                cv.frame({1,1,w-2,ht-2},primary?white:gold,5,1.3f);
+        });
+    }
+    void body(HDC dc){
+        RECT r{};GetClientRect(h,&r);
+        render(dc,r,panel,[&]{
+            if(footerY){
+                cv.fill({0,footerY,width,height-footerY},dark,0);
+                cv.fill({0,footerY,width,1},0x323336,0);
+            }
+            for(const auto& [c,p]:parts)if(p.role==Edit&&(GetWindowLongPtrW(c,GWL_STYLE)&WS_VISIBLE)){
+                cv.fill(p.box,fieldBg,6);
+                if(c==GetFocus())cv.frame(p.box,gold,6);
+            }
+            paint();
+        });
     }
     static INT_PTR CALLBACK dispatch(HWND h,UINT m,WPARAM wp,LPARAM lp){
-        if(m==WM_INITDIALOG) SetWindowLongPtrW(h,DWLP_USER,lp);
+        if(m==WM_INITDIALOG)SetWindowLongPtrW(h,DWLP_USER,lp);
         auto self=(Form*)GetWindowLongPtrW(h,DWLP_USER);
         if(!self)return FALSE;
         try{
@@ -527,40 +792,68 @@ struct Form {
                 self->h=h;
                 BOOL yes=TRUE;
                 DwmSetWindowAttribute(h,20,&yes,sizeof(yes));
-                self->dpi=GetDpiForWindow(h);
-                self->font=CreateFontW(-self->px(14),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
-                    0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei UI");
+                COLORREF bg=BG;
+                DwmSetWindowAttribute(h,35,&bg,sizeof(bg));
+                SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&self->animate,0);
+                using Mode=BOOL(WINAPI*)(HWND,int,int);
+                if(auto change=(Mode)GetProcAddress(GetModuleHandleW(L"user32.dll"),"SetDialogDpiChangeBehavior"))
+                    change(h,1,1);
+                self->cv.init();
+                self->rescale(GetDpiForWindow(h));
                 self->init();
                 self->size(self->height,true);
+                if(self->defaultButton!=IDOK||self->focusDefault){
+                    SetFocus(self->item(self->defaultButton));
+                    return FALSE;
+                }
                 return TRUE;
             }
+            case WM_DPICHANGED:
+                self->rescale(HIWORD(wp));
+                self->size(self->height,true,(RECT*)lp);
+                return TRUE;
             case WM_CLOSE:EndDialog(h,0);return TRUE;
-            case WM_COMMAND:
-                if(LOWORD(wp)==IDCANCEL&&HIWORD(wp)==BN_CLICKED)EndDialog(h,0);
-                else self->command(LOWORD(wp),HIWORD(wp));
+            case WM_COMMAND:{
+                int id=LOWORD(wp),code=HIWORD(wp);
+                HWND c=(HWND)lp;
+                if(id==IDCANCEL&&code==BN_CLICKED)EndDialog(h,0);
+                else if(code==BN_CLICKED && c && self->parts.count(c) && self->parts[c].role==Combo)
+                    self->choose(id);
+                else if(code==EN_SETFOCUS||code==EN_KILLFOCUS)InvalidateRect(h,nullptr,FALSE);
+                else if(id==IDOK&&!c&&!self->item(IDOK)){
+                    if(self->defaultButton!=IDOK)PostMessageW(self->item(self->defaultButton),BM_CLICK,0,0);
+                }else self->command(id,code);
                 return TRUE;
+            }
+            case WM_TIMER:if(wp==1){self->tick();return TRUE;}break;
             case WM_CTLCOLORDLG:return (INT_PTR)self->back;
-            case WM_CTLCOLOREDIT:case WM_CTLCOLORLISTBOX:case WM_CTLCOLORSTATIC:case WM_CTLCOLORBTN:{
-                bool dark=m==WM_CTLCOLORSTATIC||m==WM_CTLCOLORBTN;
-                SetTextColor((HDC)wp,TEXT); SetBkColor((HDC)wp,dark?BG:FIELD);
-                return (INT_PTR)(dark?self->back:self->field);
+            case WM_CTLCOLORLISTBOX:
+                SetBkColor((HDC)wp,RGB(34,35,38));
+                return (INT_PTR)self->list;
+            case WM_CTLCOLOREDIT:case WM_CTLCOLORSTATIC:case WM_CTLCOLORBTN:{
+                bool base=m==WM_CTLCOLORSTATIC||m==WM_CTLCOLORBTN;
+                SetTextColor((HDC)wp,RGB(243,243,244)); SetBkColor((HDC)wp,base?BG:FIELD);
+                return (INT_PTR)(base?self->back:self->field);
             }
-            case WM_DRAWITEM:self->draw(*(DRAWITEMSTRUCT*)lp);return TRUE;
-            case WM_PRINTCLIENT:{
-                RECT rect{}; GetClientRect(h,&rect);
-                FillRect((HDC)wp,&rect,self->back);
-                self->paint((HDC)wp);
-                return TRUE;
+            case WM_DRAWITEM:{
+                auto& d=*(DRAWITEMSTRUCT*)lp;
+                self->draw(d.hwndItem,d.hDC,d.rcItem,d.itemState,int(d.itemID));return TRUE;
             }
+            case WM_ERASEBKGND:return TRUE;
+            case WM_PRINTCLIENT:self->body((HDC)wp);return TRUE;
             case WM_PAINT:{
                 PAINTSTRUCT ps{};
-                HDC dc=BeginPaint(h,&ps); FillRect(dc,&ps.rcPaint,self->back);
-                self->paint(dc); EndPaint(h,&ps); return TRUE;
+                HDC dc=BeginPaint(h,&ps);
+                self->body(dc);
+                EndPaint(h,&ps);
+                return TRUE;
             }
             }
         }catch(const std::exception& e){
-            alert(h,wide(e.what()));
-            if(m==WM_INITDIALOG)EndDialog(h,0);
+            if(m==WM_INITDIALOG){
+                MessageBoxW(h,wide(e.what()).c_str(),L"MacroTool",MB_OK|MB_ICONERROR);
+                EndDialog(h,0);
+            }else alert(h,wide(e.what()));
             return TRUE;
         }
         return FALSE;
@@ -572,7 +865,7 @@ struct Form {
         d.dlg.cx=230; d.dlg.cy=160;
         lstrcpynW(d.caption,title,80);
         auto result=DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&d.dlg,owner,dispatch,(LPARAM)this);
-        if(result<0)alert(owner,L"无法创建对话框。");
+        if(result<0)MessageBoxW(owner,L"无法创建对话框。",L"MacroTool",MB_OK|MB_ICONERROR);
         return result>0?int(result):0;
     }
 };
@@ -582,33 +875,32 @@ struct ActionForm final:Form{
     J a,key=nullptr,result;
     int kind=0;
     void init()override{
-        combo(Main,135,18,280,names,10,indexOf(types,a.value("type","click")));
-        label(L"动作类型",20,18,108);
+        combo(Main,132,14,288,names,10,indexOf(types,a.value("type","click")));
+        label(L"动作类型",20,14,108);
         POINT p{};
         bool read=GetCursorPos(&p)!=FALSE;
-        label(L"物理坐标",20,60,105,Extra);
-        label(L"X",135,60,16,Extra+1);
-        label(L"Y",280,60,16,Extra+2);
-        edit(InputX,a.contains("x")||read?to_wstring(a.value("x",p.x)):L"",154,60,113);
-        edit(InputY,a.contains("y")||read?to_wstring(a.value("y",p.y)):L"",301,60,114);
-        button(SelectPoint,L"屏幕取点   ·   左键确认，右键或 Esc 取消",135,98,280);
-        label(L"鼠标按键",20,143,105,Extra+3);
-        combo(Mouse,135,143,280,buttons,5,indexOf(codes,a.value("button","left")));
-        label(L"键盘按键",20,60,105,Extra+4);
+        label(L"物理坐标",20,56,105,Extra);
+        label(L"X",132,56,16,Extra+1);
+        label(L"Y",282,56,16,Extra+2);
+        edit(InputX,a.contains("x")||read?to_wstring(a.value("x",p.x)):L"",152,56,116);
+        edit(InputY,a.contains("y")||read?to_wstring(a.value("y",p.y)):L"",304,56,116);
+        button(SelectPoint,L"取点   ·   左键确认，右键或 Esc 取消",132,96,288);
+        label(L"鼠标按键",20,138,105,Extra+3);
+        combo(Mouse,132,138,288,buttons,5,indexOf(codes,a.value("button","left")));
+        label(L"键盘按键",20,56,105,Extra+4);
         if(a.contains("vk"))key={{"vk",a["vk"]},{"scan",a["scan"]},{"extended",a["extended"]}};
-        button(Physical,key.is_null()?L"点击后按键":keyText(key),135,60,280);
-        bindKey(Physical);
-        label(L"滚轮方向",20,143,105,Extra+5);
+        button(Physical,key.is_null()?L"点击后按键":keyText(key),132,56,288);
+        label(L"滚轮方向",20,138,105,Extra+5);
         const wchar_t* dirs[]={L"垂直（正上负下）",L"水平（正右负左）"};
-        combo(Wheel,135,143,280,dirs,2,a.value("horizontal",false));
-        label(L"滚动增量",20,184,105,Extra+6);
-        edit(Delta,to_wstring(a.value("delta",120)),135,184,280);
-        label(L"等待 (ms)",20,60,105,Extra+7);
-        edit(Delay,millis(a.value("duration_us",1000000LL)),135,60,280);
-        label(L"按住 (ms)",20,184,105,Extra+8);
-        edit(Hold,millis(a.value("hold_us",50000LL)),135,184,280);
-        label(L"双击间隔 (ms)",20,224,112,Extra+9);
-        edit(Gap,L"100",135,224,280);
+        combo(Wheel,132,138,288,dirs,2,a.value("horizontal",false));
+        label(L"滚动增量",20,180,105,Extra+6);
+        edit(Delta,to_wstring(a.value("delta",120)),132,180,288);
+        label(L"等待 (ms)",20,56,105,Extra+7);
+        edit(Delay,millis(a.value("duration_us",1000000LL)),132,56,288);
+        label(L"按住 (ms)",20,180,105,Extra+8);
+        edit(Hold,millis(a.value("hold_us",50000LL)),132,180,288);
+        label(L"双击间隔 (ms)",20,222,112,Extra+9);
+        edit(Gap,L"100",132,222,288);
         footer(276);
         layout();
     }
@@ -622,9 +914,9 @@ struct ActionForm final:Form{
         pair(Physical,4,kind==2||kind==7||kind==8);
         pair(Wheel,5,kind==6);pair(Delta,6,kind==6);
         pair(Delay,7,kind==9);pair(Hold,8,kind<3);pair(Gap,9,kind==1);
-        move(Hold,kind==2?102:184);move(Extra+8,kind==2?102:184);
+        move(Hold,kind==2?100:180);move(Extra+8,kind==2?100:180);
         int y=kind==1?274:kind==0||kind==6?234:mouse?193:xy||kind==2?151:112;
-        move(IDOK,y,30);move(IDCANCEL,y,30);
+        footerY=y-10;move(IDOK,y);move(IDCANCEL,y);
         size(y+50,true);
     }
     bool capture(int,UINT vk,LPARAM lp)override{
@@ -698,15 +990,17 @@ struct StepForm final:Form{
     }
     void init()override{
         if(pause){
-            label(L"暂停时长",20,21,100);
-            edit(Delay,millis(step.value("duration_ms",1000LL)),133,21,170);
+            label(L"暂停时长",20,16,100);
+            edit(Delay,millis(step.value("duration_ms",1000LL)),132,16,176);
             const wchar_t* units[]={L"秒",L"毫秒"};
-            combo(Unit,316,21,100,units,2);
+            combo(Unit,316,16,104,units,2);
             footer(72);height=122;
         }else{
             label(L"搜索事件",20,18,89);
             edit(Search,L"",109,18,309);
-            add(L"LISTBOX",Choices,L"",20,60,398,216,LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|WS_VSCROLL|WS_TABSTOP);
+            HWND lb=add(L"LISTBOX",Choices,L"",{20,60,400,204},List,
+                        LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|WS_VSCROLL|WS_TABSTOP);
+            SetWindowTheme(lb,L"DarkMode_Explorer",nullptr);
             filter();footer(295,L"选择");height=345;
         }
     }
@@ -741,45 +1035,50 @@ struct PrefForm final:Form{
         if(flags&MOD_WIN)s+=L"Win + ";
         set(id,s+keyName(pair[1]));
     }
+
     void init()override{
         width=498;height=493;
+        label(L"快捷键",20,8,180,-1,Heading);
         for(int id:{Main,Play}){
-            int y=id==Main?18:60;
-            label(id==Main?L"录制 / 停止录制":L"执行 / 停止执行",20,y,130);
-            button(id,L"",152,y,248);
+            int y=id==Main?44:84;
+            label(id==Main?L"录制 / 停止录制":L"执行 / 停止执行",20,y,122);
+            button(id,L"",144,y,258);
             button(id+1,L"清空",410,y,68);
-            bindKey(id);refresh(id);
+            refresh(id);
         }
         auto& ui=data["ui"];
-        checkBox(Floating,L"录制和执行时显示悬浮窗",20,108,ui.value("floating",true));
-        checkBox(AutoRecord,L"录制时自动最小化",20,142,ui.value("auto_record",false));
-        checkBox(AutoPlay,L"执行时自动最小化",20,176,ui.value("auto_play",false));
-        label(L"关闭窗口时",20,217,120);
-        const wchar_t* opts[]={L"每次询问",L"进入系统托盘，双击恢复",L"直接退出程序"};
-        combo(Behavior,152,217,326,opts,3,ui["close"]=="tray"?1:ui["close"]=="exit"?2:0);
+        label(L"录制与执行",20,135,200,-1,Heading);
+        checkBox(AutoRecord,L"录制时自动最小化",18,168,222,ui.value("auto_record",false));
+        checkBox(AutoPlay,L"执行时自动最小化",250,168,228,ui.value("auto_play",false));
+        checkBox(Floating,L"录制和执行时显示悬浮窗",18,200,280,ui.value("floating",true));
+        label(L"关闭方式",20,244,120);
+        const wchar_t* opts[]={L"每次询问",L"最小化至托盘",L"直接退出"};
+        combo(Behavior,144,244,334,opts,3,ui["close"]=="tray"?1:ui["close"]=="exit"?2:0);
         wstring path(32768,0);path.resize(GetModuleFileNameW(nullptr,path.data(),DWORD(path.size())));
         root=path.substr(0,path.rfind(L'\\')+1);
-        label(L"程序目录\\config\\library.json",20,260,311);
-        label(L"程序目录\\settings.json",20,285,311);
-        button(Folder,L"打开配置文件夹",345,270,133);
-        label(L"MacroTool   " MT_VERSION,81,343,195);
-        label(L"开发者   Itsuki",81,368,194);
-        HWND link=button(Github,L"GitHub",365,351,113,34);
+        label(L"数据位置",20,294,112);
+        label(L"程序目录\\config\\library.json",144,286,193,-1,Subtle,22);
+        label(L"程序目录\\settings.json",144,308,193,-1,Subtle,22);
+        button(Folder,L"打开配置目录",346,294,132);
+        label(L"MacroTool",80,354,104,-1,Heading,26);
+        label(MT_VERSION,190,355,120,-1,Subtle,26);
+        label(L"开发者   Itsuki",80,380,215,-1,Subtle,24);
+        HWND link=button(Github,L"GitHub",370,363,108,34);
         HWND tip=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP,
             0,0,0,0,h,nullptr,GetModuleHandleW(nullptr),nullptr);
         TOOLINFOW ti{sizeof(ti)};
         ti.hwnd=h;ti.uFlags=TTF_IDISHWND|TTF_SUBCLASS;ti.uId=UINT_PTR(link);
         ti.lpszText=const_cast<wchar_t*>(url);
         SendMessageW(tip,TTM_ADDTOOLW,0,LPARAM(&ti));
-        footer(439,L"应用");
+        footer(444,L"应用");
     }
     wstring root;
     const wchar_t* url=L"https://github.com/Itsukiii/MacroTool";
-    void paint(HDC dc)override{
-        RECT line{px(20),px(324),px(width-20),px(324)+1};
-        FillRect(dc,&line,field);
-        tree(dc,px(20),px(347),px(40));
+    void paint()override{
+        for(int y:{130,236,343})cv.fill({20,y,width-40,1},0x3c3d40,0);
+        cv.icon({20,355,46,48},Icon::Tree,0xf0f0f0,44);
     }
+
     bool capture(int id,UINT vk,LPARAM)override{
         if(vk==16||vk==17||vk==18||vk==91||vk==92||(vk>=160&&vk<=165))return true;
         auto held=[](int k){return GetKeyState(k)<0;};
@@ -808,15 +1107,17 @@ struct PrefForm final:Form{
         else EndDialog(h,1);
     }
 };
+
 struct CloseForm final:Form{
     bool remember=false;
     void init()override{
-        height=177;
-        label(L"关闭窗口后，希望 MacroTool 怎么做？",21,15,398);
-        checkBox(Remember,L"记住我的选择",21,57,false);
-        button(Tray,L"进入系统托盘",20,112,150,36);
-        button(ExitApp,L"直接退出程序",180,112,148,36);
-        button(IDCANCEL,L"取消",338,112,81,36);
+        height=177;footerY=112;defaultButton=IDCANCEL;
+        label(L"关闭窗口后，希望 MacroTool 怎么做？",20,12,400,-1,Heading);
+        label(L"你可以随时在设置中更改关闭方式。",20,44,400,-1,Subtle,20);
+        checkBox(Remember,L"记住我的选择",18,72,172,false);
+        button(Tray,L"最小化至托盘",20,127,152,34);
+        button(ExitApp,L"直接退出",180,127,124,34);
+        button(IDCANCEL,L"取消",312,127,108,34);
     }
     void command(int id,int code)override{
         if(code==BN_CLICKED&&(id==Tray||id==ExitApp)){
@@ -825,7 +1126,53 @@ struct CloseForm final:Form{
         }
     }
 };
+struct ConfirmForm final:Form{
+    wstring message;
+    UINT type=0;
+    void init()override{
+        width=436;
+        focusDefault=true;
+        int mode=type&MB_TYPEMASK;
+        bool save=mode==MB_YESNOCANCEL;
+        auto title=save?L"保存当前修改？":mode==MB_OK?L"需要注意":L"确认操作";
+        if(save)message=L"放弃后，未保存的修改将无法恢复。";
+        label(title,20,12,width-40,-1,Heading);
+        wstring lines;
+        for(wchar_t ch:message){
+            if(ch==L'\n')lines+=L'\r';
+            if(ch!=L'\r')lines+=ch;
+        }
+        auto box=add(L"EDIT",Extra,lines,{20,52,width-40,180},Message,
+                     ES_READONLY|ES_MULTILINE|ES_AUTOVSCROLL|WS_TABSTOP|WS_VSCROLL);
+        SetWindowTheme(box,L"DarkMode_Explorer",nullptr);
+        int rows=int(SendMessageW(box,EM_GETLINECOUNT,0,0));
+        int ht=std::clamp(rows*23+4,30,184);
+        auto& p=parts.at(box);p.box.h=ht;place(box,p);
+        if(rows<9)ShowScrollBar(box,SB_VERT,FALSE);
+        footerY=52+ht+16;height=footerY+64;
+        int y=footerY+16;
+        if(mode==MB_OK){
+            button(IDOK,L"知道了",width-112,y,92);
+            defaultButton=IDOK;
+        }else{
+            if(save)button(IDCANCEL,L"取消",width-112,y,92);
+            button(IDNO,save?L"放弃":L"取消",width-(save?212:112),y,92);
+            button(IDYES,save?L"保存":L"继续",width-(save?312:212),y,92);
+            defaultButton=save?IDCANCEL:IDNO;
+        }
+    }
+    void command(int id,int code)override{
+        if(code==BN_CLICKED && (id==IDYES||id==IDNO||id==IDOK))EndDialog(h,id);
+    }
+};
 } // namespace
+
+int confirm(HWND owner,const wstring& message,UINT type){
+    ConfirmForm f;f.message=message;f.type=type;
+    int result=f.run(owner,L"MacroTool");
+    return result?result:IDCANCEL;
+}
+
 
 J editAction(HWND owner,const J& rows,Span span){
     ActionForm f;
@@ -862,9 +1209,8 @@ J editStep(HWND owner,const J& step,const J& events){
 }
 bool preferences(HWND owner,J& settings,std::function<wstring(const J&)> apply){
     PrefForm f;f.data=settings;f.apply=std::move(apply);
-    return f.run(owner,L"MacroTool  /  设置")!=0;
+    return f.run(owner,L"设置")!=0;
 }
 int askClose(HWND owner,bool& remember){
     CloseForm f;int r=f.run(owner,L"关闭 MacroTool");remember=f.remember;return r;
 }
-

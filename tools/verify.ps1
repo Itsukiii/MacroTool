@@ -1,5 +1,5 @@
 ﻿# Run in a separate PowerShell process on an isolated Windows test desktop.
-param([string]$Exe="build/x64/MacroTool.exe",[switch]$SkipMetrics,[switch]$Record)
+param([string]$Exe="build/x64/MacroTool.exe",[switch]$SkipMetrics,[switch]$Record,[switch]$ScreensOnly)
 $ErrorActionPreference="Stop"
 if(Get-Process -Name MacroTool -ErrorAction SilentlyContinue) { throw "MacroTool already running" }
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
@@ -7,6 +7,7 @@ $exePath=(Resolve-Path -LiteralPath $Exe).Path
 $dst=(New-Item -Type Directory -Force docs/native).FullName
 Add-Type -ReferencedAssemblies System.Drawing -Path "$PSScriptRoot/verify.cs"
 [UI]::Start($dst)
+. "$PSScriptRoot/demo.ps1"
 $root=(New-Item -Type Directory -Force build).FullName
 $tmp=New-Item -ItemType Directory -Path (Join-Path $root ("原生 验证 "+[guid]::NewGuid()))
 $primary=Join-Path $tmp.FullName "主 实例"
@@ -32,9 +33,9 @@ function Launch($dir) {
  $si.EnvironmentVariables["PATH"]="$env:SystemRoot\System32"
  [Diagnostics.Process]::Start($si)
 }
-function StartCheck {
+function StartCheck($dir=$primary) {
  $watch=[Diagnostics.Stopwatch]::StartNew()
- $script:proc=Launch $primary
+ $script:proc=Launch $dir
  [UI]::pid=$proc.Id
  [UI]::main=[UI]::Wait("MacroTool.Main",5000)
  Require ([UI]::main -ne [IntPtr]::Zero) ("main not shown "+[UI]::Title([UI]::Find('#32770')))
@@ -52,6 +53,187 @@ function Dialog {
  Require ($d -ne [IntPtr]::Zero) "missing dialog"
  $d
 }
+function Test-Keyboard {
+ $dir=Join-Path $tmp.FullName '键盘简化'
+ Write-DemoLibrary $dir
+ Copy-Item -LiteralPath $exePath -Destination "$dir/MacroTool.exe"
+ $cfg=ReadJson "$dir/settings.json"
+ $cfg.ui.close='exit'
+ SaveJson "$dir/settings.json" $cfg
+ $path="$dir/config/macros/101.json"
+ $event=ReadJson $path
+ $event.name='键盘与鼠标混合操作'
+ function KeyRow($v,$up=$false) {
+    $type=if($up){'key_up'}else{'key_down'}
+    @{type=$type;vk=$v;scan=0;extended=$false}
+ }
+ function DelayRow($us){@{type='wait';duration_us=$us}}
+ function Stroke($v){KeyRow $v; DelayRow 48000; KeyRow $v $true}
+ function KeySequence($str){
+   foreach($c in $str.ToCharArray()){
+     if($c -cmatch '[A-Z!]'){KeyRow 160}
+     $v=switch($c){','{188} '!'{49} default{[int][char]::ToUpper($c)}}
+     Stroke $v
+     if($c -cmatch '[A-Z!]'){KeyRow 160 $true}
+     DelayRow 74000
+   }
+ }
+ $event.actions=@(
+   KeyRow 162;DelayRow 23000;KeyRow 160;Stroke 83;KeyRow 162 $true;KeyRow 160 $true
+   DelayRow 250000
+   KeySequence 'Hello, World!'
+   Stroke 13
+   KeyRow 162;Stroke 67;DelayRow 120000;Stroke 86;KeyRow 162 $true
+   DelayRow 210000
+   @{type='down';button='left';x=456;y=284};DelayRow 82000;@{type='up';button='left';x=456;y=284}
+   Stroke 116
+   KeySequence '123456789'
+   KeySequence ' this is a long keyboard sequence for a preview'
+   KeyRow 65;DelayRow 850000;KeyRow 65;KeyRow 65 $true
+ )
+ SaveJson $path $event
+ StartCheck $dir
+ [UI]::Resize(1198,780)
+ [UI]::Click(-55,154)
+ function SavedRows {
+   $null=[UI]::Sync([UI]::main,0,0)
+   (ReadJson $path).actions
+ }
+ $base=@(SavedRows)
+ function CheckRows($expected,$title){
+   [UI]::Click(-55,154)
+   $actual=@(SavedRows)
+   Require ($actual.Length -eq $expected.Length) $title
+   for($i=0;$i -lt $actual.Length;$i++){
+     $a=$actual[$i]; $b=$expected[$i]
+     Require (@($a.psobject.Properties).Count -eq @($b.psobject.Properties).Count) "$title fields at $i"
+     foreach($field in $b.psobject.Properties.Name){
+       Require ($a.$field -ceq $b.$field) "$title at $i $field"
+     }
+   }
+ }
+ [UI]::Resize(1198,900)
+ [UI]::Shot([UI]::main,"keyboard")
+ [UI]::Resize(1198,780)
+ [UI]::Click(-300,193)
+ [UI]::Shot([UI]::main,"keyboard-full")
+ [UI]::Click(-300,193)
+ CheckRows $base 'toggle changed actions'
+ [UI]::Click(811,405)
+ [UI]::Click(-51,405)
+ CheckRows $base 'shared modifier removed'
+ [UI]::Click(-300,193)
+ [UI]::Click(811,235)
+ [UI]::Click(-366,193)
+ CheckRows ($base[0..7]+$base) 'copy chord range'
+ [UI]::Click(811,235)
+ [UI]::Click(-51,235)
+ CheckRows $base 'delete chord range'
+ # Find the independent delay before Enter, leaving all Shift transitions in the copy.
+ $last=9
+ while ($base[$last+2].vk -ne 13){$last++;Require ($last -lt $base.Length) 'missing Enter'}
+ [UI]::Click(811,303)
+ [UI]::Click(-366,193)
+ CheckRows ($base[0..$last]+$base[9..($base.Length-1)]) 'copy text range'
+ # Adjacent copies become one continuous input. Restore the fixture in a fresh process.
+ CloseCheck
+ SaveJson $path $event
+ StartCheck $dir
+ [UI]::Resize(1198,780)
+ [UI]::Click(-51,303)
+ CheckRows ($base[0..8]+$base[($last+1)..($base.Length-1)]) 'delete text range'
+ CloseCheck
+ SaveJson $path $event
+ StartCheck $dir
+ [UI]::Resize(1198,780)
+ [UI]::Click(811,235)
+ [UI]::Click(-106,193)
+ CheckRows (@($base[8])+$base[0..7]+$base[9..($base.Length-1)]) 'move chord range'
+ CloseCheck
+ "Keyboard toggle, shared modifier, clone, delete and move passed"
+ $event.actions=$base[0..7]*1250
+ SaveJson $path $event
+ StartCheck $dir
+ [UI]::Resize(1198,780)
+ $measure=foreach($i in 1..6){
+   $null=[UI]::ToggleTime()
+   Start-Sleep -Milliseconds 90
+   [Math]::Round([UI]::ToggleTime(),2)
+   Start-Sleep -Milliseconds 90
+ }
+ "10k rows, full to simplified command (ms): $measure"
+ CloseCheck
+}
+
+function Test-Shots {
+ $gallery=Join-Path $tmp.FullName '视觉样本'
+ Write-DemoLibrary $gallery
+ Copy-Item -LiteralPath $exePath -Destination (Join-Path $gallery 'MacroTool.exe')
+ StartCheck $gallery
+ $dpi=[UI]::Dpi()
+ "DPI $dpi"
+ [UI]::Resize(1198,780)
+ [UI]::Shot([UI]::main,"events")
+ [UI]::Click(-151,20)
+ $d=Dialog
+ [UI]::Shot($d,"settings")
+ $focus=[UI]::FocusID($d)
+ [UI]::Button($d,17)
+ $popup=[UI]::Wait("MacroTool.Options",2000)
+ Require ($popup -ne [IntPtr]::Zero) "close options did not open"
+ [UI]::Shot($popup,"dropdown")
+ Require ([UI]::InsideWorkArea($popup)) "popup outside work area"
+ $null=[UI]::PostMessage($popup,256,40,0)
+ $null=[UI]::PostMessage($popup,256,27,0)
+ Start-Sleep -Milliseconds 150
+ Require ([UI]::Find("MacroTool.Options") -eq [IntPtr]::Zero) "Esc did not close options"
+ Require ([UI]::Read($d,17) -eq "每次询问") "Esc changed selection"
+ "dialog focus before options=$focus after Esc=$([UI]::FocusID($d))"
+ [UI]::Button($d,17)
+ $popup=[UI]::Wait("MacroTool.Options",2000)
+ Require ($popup -ne [IntPtr]::Zero) "option re-open"
+ $null=[UI]::PostMessage($popup,256,40,0)
+ $null=[UI]::PostMessage($popup,256,13,0)
+ Start-Sleep -Milliseconds 180
+ Require ([UI]::Find("MacroTool.Options") -eq [IntPtr]::Zero) "Enter did not commit options"
+ Require ([UI]::Read($d,17) -eq "最小化至托盘") "wrong option after Enter"
+ [UI]::Button($d,17)
+ $popup=[UI]::Wait("MacroTool.Options",2000)
+ Require ($popup -ne [IntPtr]::Zero) "option re-open outside test"
+ $null=[UI]::PostMessage($popup,513,1,-1)
+ Start-Sleep -Milliseconds 180
+ Require ([UI]::Find("MacroTool.Options") -eq [IntPtr]::Zero) "outside did not close options"
+ [UI]::Button($d,2)
+ [UI]::Click(-300,193)
+ [UI]::Shot([UI]::main,"full")
+ [UI]::Click(-300,193)
+ [UI]::Click(811,235)
+ [UI]::Click(-187,193)
+ $d=Dialog
+ [UI]::Shot($d,"edit")
+ [UI]::Button($d,2)
+ [UI]::Resize(1027,749)
+ [UI]::Shot([UI]::main,"compact")
+ [UI]::Resize(1440,900)
+ [UI]::Shot([UI]::main,"large")
+ [UI]::Resize(1198,780)
+ [UI]::Click(155,60)
+ [UI]::Shot([UI]::main,"groups")
+ [UI]::Click(710,115)
+ $d=Dialog
+ [UI]::Shot($d,"choose")
+ [UI]::Button($d,2)
+ [UI]::Resize(903,460)
+ [UI]::Shot([UI]::main,"small")
+ Post 16
+ $d=Dialog
+ [UI]::Shot($d,"close")
+ [UI]::Button($d,21)
+ Require ($proc.WaitForExit(3000)) "screenshot process exit"
+ if ($dpi -eq 144) {
+   foreach($name in 'events','close','settings'){ [UI]::Compare($name) }
+ }
+}
 function Activate($dir=$second) {
  $child=Launch $dir
  try { Require ($child.WaitForExit(2500) -and $child.ExitCode -eq 0) "activation subprocess" }
@@ -60,17 +242,95 @@ function Activate($dir=$second) {
  Require (@(Get-ChildItem -LiteralPath $second).Count -eq 1) "secondary wrote data"
  Require (![UI]::IsIconic([UI]::main) -and [UI]::Find("MacroTool.Main") -eq [UI]::main) "not restored"
 }
+function Test-StopBeforePrompt {
+ $p=ReadJson $prefs
+ $p.ui.floating=$true
+ $p.ui.page="events"
+ $p.ui.events=101
+ $p.ui.close=$null
+ $path="$primary/config/macros/101.json"
+ $item=ReadJson $path
+ Require ($item.actions.Count -eq 1 -and $item.actions[0].type -eq "wait") "unsafe fixture"
+ foreach($test in "执行中","倒计时","录制中") {
+   if ($test -eq "录制中" -and !$Record) { continue }
+   $item.run.countdown_ms=if ($test -eq "倒计时") {60000} else {0}
+   SaveJson $path $item
+   SaveJson $prefs $p
+   StartCheck
+   [UI]::Resize(1198,780)
+   if ($test -eq "录制中") { [UI]::Click(710,115) } else { [UI]::Click(300,-32) }
+   $bar=[UI]::Wait("MacroTool.Bar",1500)
+   Require ($bar -ne [IntPtr]::Zero -and [UI]::Title([UI]::main) -ne 'MacroTool') "task not started"
+   if ($test -eq '执行中') { [UI]::Shot($bar,"floating"); [UI]::Shot([UI]::main,"running") }
+   if ($test -eq '录制中') { [UI]::Shot([UI]::main,"recording") }
+   Post 16
+   $d=Dialog
+   Require ([UI]::Title([UI]::main) -eq 'MacroTool' -and [UI]::Find("MacroTool.Bar") -eq [IntPtr]::Zero) "prompt before stop"
+   [UI]::Button($d,22)
+   if ($test -eq '执行中') { [UI]::Button($d,2) }
+   if ($test -eq '录制中') { $null=[UI]::PostMessage($d,16,0,0) }
+   if ($test -eq '倒计时') { $null=[UI]::PostMessage($d,256,27,0) }
+   Start-Sleep -Milliseconds 240
+   Require ([UI]::Find('#32770') -eq [IntPtr]::Zero -and [UI]::Title([UI]::main) -eq "MacroTool") "resumed or blocked"
+   Post 16
+   [UI]::Button((Dialog),21)
+   Require ($proc.WaitForExit(3000) -and $null -eq (ReadJson $prefs).ui.close) "cancel or exit"
+   "stop before prompt, cancel and exit $test OK"
+ }
+ $item.run.countdown_ms=0
+ SaveJson $path $item
+}
 try {
  foreach($dir in $primary,$second) {
    New-Item -Type Directory -Path $dir | Out-Null
    Copy-Item -LiteralPath $exePath -Destination (Join-Path $dir "MacroTool.exe")
  }
  $prefs=Join-Path $primary "settings.json"
+ Test-Keyboard
+ Test-Shots
+ if ($ScreensOnly) { return }
  StartCheck
  Require (Test-Path $prefs) "missing settings"
+ [UI]::Resize(1198,780)
+ [UI]::Shot([UI]::main,"empty")
+ [UI]::Click(111,59)
+ [UI]::FocusKey(9)
+ Require ([UI]::FocusID([UI]::main) -eq 2000 -and [UI]::Read([UI]::main,2000) -eq "设置") "Tab focus name"
+ [UI]::Shot([UI]::main,"focus")
+ [UI]::FocusKey(13)
+ [UI]::Button((Dialog),2)
+ [UI]::Click(111,59)
+ foreach($i in 1..25) {
+   [UI]::FocusKey(9)
+   if([UI]::FocusID([UI]::main) -eq 2000 -and [UI]::Read([UI]::main,2000) -like "鼠标按键*"){break}
+ }
+ Require ([UI]::Read([UI]::main,2000) -eq "鼠标按键 已勾选") "Tab capture"
+ [UI]::FocusKey(32)
+ Require ([UI]::Read([UI]::main,2000) -eq "鼠标按键 未勾选") "Space capture"
+ [UI]::FocusKey(32)
+ "Keyboard focus, Enter and Space OK"
+ [UI]::Click(130,404)
+ $menu=[UI]::Wait("MacroTool.Options",2000)
+ Require ($menu -ne [IntPtr]::Zero -and [UI]::InsideWorkArea($menu)) "mode options"
+ [UI]::Shot($menu,"mode")
+ $null=[UI]::PostMessage($menu,256,27,0)
+ Start-Sleep -Milliseconds 220
+ [UI]::Edit([UI]::main,1001,"草稿保留校验")
+ Post 16
+ [UI]::Button((Dialog),21)
+ $save=Dialog
+ [UI]::Shot($save,"unsaved")
+ [UI]::Button($save,2)
+ Require ([UI]::Read([UI]::main,1001) -eq "草稿保留校验") "draft lost"
+ [UI]::Edit([UI]::main,1001,"")
+ [UI]::Click(-55,154)
+ $warning=Dialog
+ [UI]::Shot($warning,"warning")
+ [UI]::Button($warning,1)
+ [UI]::AnimationCheck()
  Post 16
  $d=Dialog
- [UI]::Shot($d,"close")
+ [UI]::Button($d,22)
  $null=[UI]::PostMessage($d,16,0,0)
  Start-Sleep -Milliseconds 200
  Require ($null -eq (ReadJson $prefs).ui.close) "cancel changed preference"
@@ -78,6 +338,7 @@ try {
  $d=Dialog
  [UI]::Button($d,22)
  [UI]::Button($d,21)
+ [UI]::Button((Dialog),7)
  Require ($proc.WaitForExit(3000)) "remember exit"
  Require ((ReadJson $prefs).ui.close -eq "exit") "not remembered"
  "fresh launch and remembered exit OK"
@@ -86,23 +347,30 @@ try {
  $p.ui | Add-Member -NotePropertyMembers @{close=$null;auto_record=$false;auto_play=$false} -Force
  SaveJson $prefs $p
  StartCheck
- "DPI $([UI]::Dpi())"
  [UI]::Resize(1198,780)
- [UI]::Shot([UI]::main,"events")
  [UI]::PinTest()
  "pin x20 and hit tests OK"
- [UI]::Click(155,60)
- [UI]::Shot([UI]::main,"groups")
- [UI]::Resize(903,460)
- [UI]::Shot([UI]::main,"small")
- [UI]::Click(-161,20)
+ [UI]::Click(-151,20)
  $d=Dialog
- [UI]::Shot($d,"settings")
  Activate $primary
  Require ((Dialog) -eq $d) "duplicate dialog"
  [UI]::Button($d,15)
  [UI]::Button($d,1)
  Require ((ReadJson $prefs).ui.auto_record) "settings not saved"
+ if (!$SkipMetrics) {
+   Start-Sleep -Milliseconds 600
+   $proc.Refresh()
+   $before=$proc.TotalProcessorTime.TotalMilliseconds
+   Start-Sleep -Milliseconds 3000
+   $proc.Refresh()
+   "3s idle CPU ms=$($proc.TotalProcessorTime.TotalMilliseconds-$before), WS=$($proc.WorkingSet64)"
+   "before opening settings $([UI]::Resources($proc.Handle))"
+   foreach($i in 1..12) {
+     [UI]::Click(-151,20)
+     [UI]::Button((Dialog),2)
+     if ($i%4 -eq 0) { "after $i settings dialogs $([UI]::Resources($proc.Handle))" }
+   }
+ }
  [UI]::Click(-68,20)
  Require ([UI]::IsIconic([UI]::main)) "minimize"
  Activate
@@ -130,10 +398,18 @@ try {
  SaveJson $prefs $p
  StartCheck
  [UI]::Resize(1198,780)
- [UI]::Click(-210,193)
+ [UI]::Click(-81,235)
+ Require ([UI]::Find("MacroTool.Aim") -ne [IntPtr]::Zero) "preview not visible"
+ Start-Sleep -Milliseconds 1100
+ Require ([UI]::Find("MacroTool.Aim") -eq [IntPtr]::Zero) "preview failed to close"
+ [UI]::Click(-250,193)
  $d=Dialog
  [UI]::Edit($d,23,"-40")
  [UI]::Edit($d,24,"88")
+ [UI]::TestPicking($d)
+ [UI]::Edit($d,23,"-40")
+ [UI]::Edit($d,24,"88")
+ "point preview, pick and cancellation OK"
  [UI]::Shot($d,"add")
  [UI]::Button($d,1)
  [UI]::Click(-55,154)
@@ -157,6 +433,21 @@ try {
    $event=ReadJson $file.FullName
    $event.actions=@(@{type="wait";duration_us=60000000})
    SaveJson $file.FullName $event
+ }
+ Test-StopBeforePrompt
+ if ($Record) {
+   SaveJson $prefs $p
+   StartCheck
+   [UI]::Resize(1198,780)
+   foreach($x in 710,710,710,710,-146,-64) {
+     [UI]::Click($x,115)
+     if ($x -eq -146) { [UI]::Button((Dialog),6) }
+     Require ([UI]::Title([UI]::main) -like "*录制中") "record mode $x"
+     [UI]::Click(710,115)
+     Require ([UI]::Title([UI]::main) -eq "MacroTool") "stop record $x"
+   }
+   CloseCheck
+   "4 recording sessions, re-record and append OK"
  }
  foreach($ar in $false,$true) {
    foreach($ap in $false,$true) {
