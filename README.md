@@ -3,7 +3,8 @@
 ![Release](https://img.shields.io/badge/release-v0.9.3-blue)
 [![License](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE)
 
-Windows 10 / 11 x64 键鼠录制与回放工具。C++20、Win32、Direct2D、DirectWrite，便携单文件运行。
+一款键盘鼠标宏录制与自动重复回放工具。便携单文件运行。
+运行于Windows 10 / 11 x64，基于C++20、Win32、Direct2D、DirectWrite，
 
 ![事件列表](docs/native/events.png)
 
