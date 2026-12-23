@@ -1,0 +1,28 @@
+#include <windows.h>
+101 ICON "@CMAKE_SOURCE_DIR@/assets/MacroTool.ico"
+102 RCDATA "@CMAKE_SOURCE_DIR@/assets/MacroTool.png"
+103 RCDATA "@CMAKE_SOURCE_DIR@/assets/itsuki-dark.png"
+104 RCDATA "@CMAKE_SOURCE_DIR@/third_party/nlohmann/LICENSE.MIT"
+1 VERSIONINFO
+ FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+ PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "080404b0"
+  BEGIN
+   VALUE "FileDescription", "MacroTool"
+   VALUE "ProductName", "MacroTool"
+   VALUE "FileVersion", "@PROJECT_VERSION@"
+   VALUE "ProductVersion", "@PROJECT_VERSION@"
+   VALUE "InternalName", "MacroTool"
+   VALUE "OriginalFilename", "MacroTool.exe"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 2052,1200
+ END
+END

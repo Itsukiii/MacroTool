@@ -1,16 +1,12 @@
-# Python environments and caches
-.venv/
-venv/
-__pycache__/
-*.py[cod]
-*.egg-info/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.coverage*
-htmlcov/
-
-# PyInstaller output and portable releases
+# CMake, MSVC and portable releases
+/.vs/
+/out/
+/cmake-build-*/
+CMakeUserPresets.json
+*.obj
+*.pdb
+*.ilk
+*.user
 /build/
 /dist/
 *.exe
