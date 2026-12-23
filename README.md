@@ -1,7 +1,7 @@
 # MacroTool 0.9.3
 
 ![Release](https://img.shields.io/badge/release-v0.9.3-blue)
-[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![License](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE)
 
 Windows 10 / 11 x64 键鼠录制与回放工具。C++20、Win32、Direct2D、DirectWrite，便携单文件运行。
 
@@ -58,7 +58,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 ## 开源许可证
 
-本项目自身代码采用 [MIT License](LICENSE) 开源许可证。你可以自由使用、修改和分发本项目，但须保留原始版权声明及许可证。
+本项目自身代码采用 [GNU General Public License v3.0](LICENSE)（GPL-3.0-only）开源许可证。
+
+你可以自由使用、学习、修改和分发本项目，包括商业用途。对外分发受 GPL 约束的软件或衍生作品时，须遵循 GPL v3.0 的条款，保留版权及许可声明，并按要求提供完整的对应源代码。
 
 第三方依赖及资源遵循各自的许可证，详见 [第三方资源与许可](third_party/README.md) 和 [nlohmann/json 许可证](third_party/nlohmann/LICENSE.MIT)。
 
