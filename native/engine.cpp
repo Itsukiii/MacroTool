@@ -429,9 +429,16 @@ struct Session {
     atomic<unsigned> head=0,tail=0;
     bool finishing=false;
     vector<Sample> pending;
-    array<bool,256> ignored{};
+    array<bool,256> ignored{},externalKeys{};
     unsigned localButtons=0,externalButtons=0;
     long long last=-1;
+    atomic<long long> cutoff=0;
+    vector<Action> heldInputs;
+    bool ambiguous=false;
+    void stopClock(){
+        long long unset=0;
+        cutoff.compare_exchange_strong(unset,stamp());
+    }
     static thread_local Session* current;
 
     ~Session() { close(); }
@@ -444,6 +451,7 @@ struct Session {
     void finish(bool bad=false) {
         if (bad) failed=true;
         if (finishing) return;
+        stopClock();
         finishing=true;
         if (record) PostMessageW(owner,recordDone,0,0);
         else SetEvent(stop);
@@ -452,7 +460,7 @@ struct Session {
         return chrono::duration_cast<chrono::microseconds>(chrono::steady_clock::now().time_since_epoch()).count();
     }
     void push(Action a, bool control=false, long long time=stamp()) {
-        if (finishing || muted.load(memory_order_relaxed)) return;
+        if (finishing || cutoff.load(memory_order_relaxed) || muted.load(memory_order_relaxed)) return;
         auto pos=head.load(memory_order_relaxed);
         if (pos-tail.load(memory_order_acquire)>=samples.size()) { finish(true); return; }
         samples[pos%samples.size()]={a,time,control};
@@ -461,6 +469,7 @@ struct Session {
     bool keyboard(const KBDLLHOOKSTRUCT& k) {
         if (k.flags&LLKHF_INJECTED || k.dwExtraInfo==tag || !k.vkCode || k.vkCode>=255) return false;
         bool up=(k.flags&LLKHF_UP)!=0;
+        bool wasDown=filter.down[k.vkCode];
         int cmd=filter.key(k.vkCode,up);
         if (cmd<0) return cmd==-2;
         if (cmd>0) {
@@ -470,7 +479,11 @@ struct Session {
             } else if (cmd==2) finish();
             return true;
         }
-        if (record && cap.keyboard && !muted && !inProcess(GetForegroundWindow())) {
+        if (record && cap.keyboard && !muted) {
+            // A focus change must not turn a local press into an external release.
+            if(!up&&!wasDown)externalKeys[k.vkCode]=!inProcess(GetForegroundWindow());
+            if(!externalKeys[k.vkCode])return false;
+            if(up)externalKeys[k.vkCode]=false;
             Action a;
             a.type=up ? KeyUp : KeyDown;
             a.vk=k.vkCode; a.scan=k.scanCode; a.extended=(k.flags&LLKHF_EXTENDED)!=0;
@@ -583,7 +596,20 @@ struct Session {
         cv.wait(lock,[&]{return ready;});
         if (error) throw runtime_error("无法安装输入监听 ("+to_string(error)+")，请检查桌面权限");
     }
+    // Consumer state spans all UI drains but belongs to one recording only.
     void append(const Sample& s,J& out) {
+        const auto& input=s.a;
+        if(input.type==Move){
+            for(auto& button:heldInputs)if(!button.key()){
+                button.x=input.x;button.y=input.y;
+            }
+        }else if(input.type!=Wheel){
+            auto it=find_if(heldInputs.begin(),heldInputs.end(),[&](const Action& key){return key.id()==input.id();});
+            if(input.down()){
+                if(it==heldInputs.end())heldInputs.push_back(input);
+            }else if(it!=heldInputs.end())heldInputs.erase(it);
+            else ambiguous=true;
+        }
         if (last>=0 && s.time>last) out.push_back({{"type","wait"},{"duration_us",s.time-last}});
         last=s.time;
         const auto& a=s.a;
@@ -628,7 +654,16 @@ struct Session {
                 append(s,out);
             }
         }
-        if (final) flush(out,false);
+        if(final){
+            flush(out,false);
+            long long endTime=cutoff.load();
+            if(!endTime)endTime=stamp();
+            while(!heldInputs.empty()&&!ambiguous){
+                auto release=heldInputs.back();
+                release.type=release.key()?KeyUp:Up;
+                append({release,max(last,endTime)},out);
+            }
+        }
         return out;
     }
 };
@@ -744,10 +779,13 @@ J Engine::endRecord(wstring& warning) {
     auto& s=*state;
     if (!s.input || !s.input->record) return J::array();
     auto rec=move(s.input);
+    rec->stopClock();
     rec->close();
     warning=s.restore();
     if (rec->failed) warning+=L"监听中断或输入过载，请检查本次录制的末尾动作";
-    return rec->drain(true);
+    auto result=rec->drain(true);
+    if(rec->ambiguous)warning+=L"输入按下与抬起身份不一致，已保留原始动作，请检查配对。";
+    return result;
 }
 wstring Engine::check(const J& item,const J& events) { return wide(prepare(item,events).missing); }
 void Engine::play(const J& item,const J& events,bool fromHotkey) {
@@ -1038,6 +1076,35 @@ void engine_unit_tests() {
         Fake recovered(cancel);
         assert(recovered.run(prepare(group,changed,true)).error.empty() && recovered.time==6000);
     }
+    {
+        Session s;s.record=true;s.cap.keyboard=true;s.samples.resize(32);
+        s.filter.hotkeys[0].mods=MOD_CONTROL;s.filter.hotkeys[0].vk=VK_F7;
+        s.filter.down[VK_LCONTROL]=true;
+        Action ctrl{KeyDown,0,0,VK_LCONTROL,29},c{KeyDown,0,0,'C',46};
+        s.push(ctrl,false,1000);s.push(c,false,1200);c.type=KeyUp;s.push(c,false,1450);
+        auto data=s.drain(false);
+        KBDLLHOOKSTRUCT k{};k.vkCode=VK_F7;assert(s.keyboard(k)&&s.finishing);
+        s.cutoff=1750;
+        auto tail=s.drain(true);assert(tail.size()==2&&tail[0]["duration_us"]==300&&tail[1]["scan"]==29);
+        data.insert(data.end(),tail.begin(),tail.end());
+        assert(data.size()==7&&summarize(data)[0].value==L"Ctrl + C");
+        J item=events[0];item["run"]=r;item["run"]["count"]=1;item["actions"]=data;
+        Fake f(cancel);assert(f.run(prepare(item,events,true)).error.empty());
+        assert(f.trace.size()==4&&f.released==0&&abs(f.time-.75)<.0001);
+        Session pure;pure.samples.resize(8);pure.push(ctrl);pure.push({},true);
+        assert(pure.drain(true).empty());
+        Session drag;drag.samples.resize(16);
+        drag.push({Down,-20,50,VK_LBUTTON},false,5);
+        drag.push({Move,-100,82},false,10);
+        c.type=KeyDown;c.extended=true;drag.push(c,false,15);drag.push(c,false,20);
+        auto start=drag.drain(false);drag.cutoff=30;
+        auto end=drag.drain(true);
+        assert(start.size()==7&&end.size()==3&&end[0]["duration_us"]==10&&end[1]["extended"]==true);
+        assert(end[2]["type"]=="up"&&end[2]["x"]==-100&&end[2]["y"]==82);
+        assert(drag.drain(true).empty());
+        Session singleKey;singleKey.samples.resize(4);singleKey.push(c,false,100);singleKey.cutoff=131;
+        auto only=singleKey.drain(true);assert(only.size()==3&&only[1]["duration_us"]==31);
+    }
     J single=events[0]; single["run"]=r;
     single["actions"].push_back({{"type","wait"},{"duration_us",900000}});
     for (const auto& a:events[0]["actions"]) single["actions"].push_back(a);
@@ -1048,6 +1115,10 @@ void engine_unit_tests() {
             data.push_back({{"type",code>0?"key_down":"key_up"},{"vk",abs(code)},{"scan",0},{"extended",false}});
             data.push_back({{"type","wait"},{"duration_us",12345}});
         }
+        for(int code:{65,83,-65,68,-83,-68}){
+            data.push_back({{"type",code>0?"key_down":"key_up"},{"vk",abs(code)},{"scan",0},{"extended",false}});
+            data.push_back({{"type","wait"},{"duration_us",22111}});
+        }
         auto before=data.dump();
         Fake first(cancel);assert(first.run(prepare(example,events,true)).error.empty());
         for(int i=0;i<3;++i){
@@ -1057,7 +1128,7 @@ void engine_unit_tests() {
             for(int j=0;j<int(data.size());++j)assert(!describe(data,{j,j+1,{}}).empty());
         }
         Fake second(cancel);assert(second.run(prepare(example,events,true)).error.empty());
-        assert(before==data.dump()&&first.trace.size()>=17&&first.trace==second.trace&&first.time==second.time);
+        assert(before==data.dump()&&first.trace.size()>=23&&first.trace==second.trace&&first.time==second.time);
     }
     auto e=prepare(single,events,true);
     {

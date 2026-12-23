@@ -1,0 +1,32 @@
+﻿WM_GETICON 96 16/32
+dpi=96 ms from initialization
+instance 2.563
+load 4.8424
+graphics 226.674
+controls 236.555
+device_logo 252.538
+paint 293.217
+WM_GETICON 120 20/40
+dpi=120 ms from initialization
+instance 3.8344
+load 7.8653
+graphics 140.327
+controls 154.064
+device_logo 174.885
+paint 233.849
+WM_GETICON 144 24/48
+dpi=144 ms from initialization
+instance 2.0245
+load 4.1067
+graphics 127.412
+controls 136.886
+device_logo 151.948
+paint 222.771
+WM_GETICON 192 32/64
+dpi=192 ms from initialization
+instance 2.6469
+load 4.8421
+graphics 129.13
+controls 145.733
+device_logo 163.891
+paint 215.223

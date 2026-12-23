@@ -1,4 +1,19 @@
-# MacroTool 0.9.2 窗口回归
+# MacroTool 0.9.3 窗口回归
+
+## 品牌图标
+
+[主窗口](events.png) · [从发布 EXE 逐帧提取](icons.png) · [四档标题栏原像素裁切](icons-dpi.png) · [资源校验](phase5/icons.txt) · [窗口图标测量](phase5/icons-dpi.txt)
+
+每档通过 SVG 独立渲染并对预乘透明度采样。预览图按原像素显示。标题栏裁切按 100%、125%、150%、200% 排列。96 与 144 DPI 另有真实窗口跨屏测量。其余为测量构建模拟，系统图标缓存未改动。
+
+## 第五阶段证据
+
+- [快速交叠打字](overlap.png) · [同一数据完整视图](overlap-full.png) · [离开动作列表后的窗口](hover-exit.png) · [设置与关于](settings.png)
+- [真实窗口与逐行颜色](phase5/windows.txt) · [取点、跨屏和悬停检查](phase5/extra.txt) · [CTest](phase5/ctest.txt)
+- 运行中的 Windows 程序通过 PrintWindow 获取客户区截图。列表内容使用合成样例。悬停退出检查在截图前读取窗口 DC，避免截图触发的重绘掩盖残影。
+- [基线窗口](phase5/before-window.txt) · [新版窗口](phase5/after-window.txt) · [基线混合屏](phase5/before-mixed.txt) · [新版混合屏](phase5/after-mixed.txt) · [生产换算测试](phase5/geometry.txt)
+- [耗时汇总](phase5/stats.txt) · [冷取点旧](phase5/before-cold.txt) · [冷取点新](phase5/after-cold.txt) · [旧时间线](phase5/before-trace.txt) · [新时间线](phase5/after-trace.txt)
+- [0.9.2 原始证据](../history/native-0.9.2/native/README.md) · [验收报告](../验收报告.md)
 
 ## 键盘简化
 
@@ -6,9 +21,9 @@
 
 ## 核心界面同尺寸对照
 
-下图左侧为 0.9.1，右侧为 0.9.2。两侧独立启动程序，用 PrintWindow 捕获原始客户区，按原像素尺寸并排，间隔 16 像素，无拉伸、修饰或网页重绘。点击原图可按实际大小核对细节。弹窗的系统标题栏未纳入客户区截图。
+下图左侧为 0.9.1，右侧为 0.9.3。两侧独立启动程序，用 PrintWindow 捕获原始客户区，按原像素尺寸并排，间隔 16 像素，无拉伸、修饰或网页重绘。点击原图可按实际大小核对细节。弹窗的系统标题栏未纳入客户区截图。
 
-| 界面 | 同尺寸对照 | 0.9.1 原图 | 0.9.2 原图 |
+| 界面 | 同尺寸对照 | 0.9.1 原图 | 0.9.3 原图 |
 | --- | --- | --- | --- |
 | 事件列表 1198 × 780 DIP | [查看](compare-events.png) | [旧版](before/events.png) | [新版](events.png) |
 | 设置 498 × 493 DIP | [查看](compare-settings.png) | [旧版](before/settings.png) | [新版](settings.png) |
@@ -36,34 +51,17 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/profile.ps1 -Exe b
 
 补充截图包括[键盘焦点](focus.png)、[主窗下拉](mode.png)、[保存草稿](unsaved.png)和[输入错误](warning.png)。
 
-## 窗口与任务验收
+## 增量复现
 
-- 0.9.2 主窗样式为 0x16CE0000，实测系统最小化与恢复命令通过。标题栏最小化、重复启动恢复、四边和四角命中、标题拖动命中通过。图钉连续切换 20 次，窗口句柄、位置、大小、置顶标志正确，短周期查询未观察到隐藏和前台变化。未采样每一帧。
-- Tab 焦点名称、Enter 打开设置、空格切换捕获选项、下拉选项键盘切换、Esc 放弃、Enter 确定、外部点击关闭、焦点恢复与工作区边界均已验证。取消退出后保留输入的中文草稿。中文字符串由 WM_SETTEXT 写入，未操作真实 IME 候选框。
-- 新版在询问出现时三种状态均已停止，悬浮窗已消失。勾选记住后分别通过取消、Esc、WM_CLOSE 返回，任务均未续跑，偏好仍为 null。另测保存选择后再次启动、手动最小化、两项自动最小化四组合、任务中唤醒再停止、事件组执行中手动覆盖与退出。
-- 取点与预览在实际遮罩窗口上定向发送消息，检查 Esc、右键取消、左键回填和定时消失。真实鼠标不穿透、跨物理屏输入及 Explorer 重启需另测。托盘注册在隔离桌面失败，确认主窗口仍可见，菜单图来自真实系统菜单，触发方式为发送托盘回调消息。
+在同一工作目录的 MSVC x64 开发环境执行。请在可独占的隔离桌面依次运行，避免其他输入。MixedOnly 需要第二块屏幕。phase5 脚本使用 Node.js 和 Git 生成一次性测量源码，基线来自本地 3f541d6。普通发布构建无此依赖。
 
-- 关闭询问在 0.9.1 的同桌面独立副本上先测，仅等待回放、倒计时、空录制三种路径打开询问框时仍显示任务标题且存在悬浮窗，取消后仍在运行。
-- Windows 的 SPI_GETANIMATION 返回 1，DwmIsCompositionEnabled 返回 1。同桌面普通 WS_OVERLAPPEDWINDOW 对照窗口样式为 0x14CF0000，0.9.1 样式为 0x960E0000。两者都能处理 SC_MINIMIZE 和 SC_RESTORE，IsIconic 相应切换，IsWindowVisible 保持为真。读取 DWMWA_TRANSITIONS_FORCEDISABLED 均返回 E_INVALIDARG，未据此判断窗口是否禁用动画。定向消息无法验证真实任务栏点击或目测系统过渡。
+~~~powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify.ps1 -Exe dist/MacroTool/MacroTool.exe -GeometryOnly
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify.ps1 -Exe dist/MacroTool/MacroTool.exe -MixedOnly
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/phase5.ps1 before
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/phase5.ps1 after
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/phase5.ps1 extra
+node tools/phase5-stats.cjs
+~~~
 
-## 运行测量
-
-Stopwatch 从请求启动计至可见主窗口响应同步 WM_NULL。200 ms 后采样工作集和私有提交。未清空系统缓存，采样包含脚本和系统调度开销。按顺序先运行空键组，再运行 Ctrl+Alt+F9 和 Ctrl+Alt+F10 双热键组。测量无法代替真正的冷启动或实体指针连续性。
-
-
-| 热键 | 响应 ms | 工作集 MiB | 私有 MiB |
-|---|---:|---:|---:|
-| 空 | 262.5 | 42.38 | 19.21 |
-| 空 | 262.54 | 42.48 | 19.45 |
-| 空 | 265.27 | 42.36 | 19.27 |
-| 空 | 265.98 | 42.41 | 20.93 |
-| 空 | 269.38 | 42.7 | 21.31 |
-| 空 | 266.63 | 42.62 | 18.91 |
-| 双键 | 270.29 | 42.65 | 20.36 |
-| 双键 | 268.71 | 42.51 | 19.43 |
-| 双键 | 273.14 | 42.61 | 19.58 |
-| 双键 | 277.8 | 42.73 | 21.63 |
-| 双键 | 314.41 | 42.88 | 19.11 |
-| 双键 | 275.85 | 42.47 | 19.39 |
-
-中位数分别为 265.625 ms 和 274.495 ms。设置窗口开关 12 次前后，GDI 对象始终为 36，USER 对象由 25 升至 26，此后第 4、8、12 次观察均为 26。短测不能排除长期资源泄漏。
+时间线单位为毫秒。open 记录轮次、show 完成、暗层及环绘制完成、排空队列和绘制耗时。新版两层共用提交时间，取前三个时间戳的最大值计算首个完整画面提交。move 依次为排队、区域、分派、绘制提交、整个样本和相对时刻，部分计时区间重叠。burst 是 64 条消息的队列处理耗时和验证结果。resources 为轮次、GDI、USER、工作集字节和进程线程数。tab 记录场景、切换序号、同步处理耗时及每次 EndDraw 后的时间与归一化位置，统计到首次抵达目标为止。场景 0 至 3 依次为空库、普通库、万行动作、万行动作加鼠标移动。计时范围不含物理屏幕扫描。

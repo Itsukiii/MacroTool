@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>MacroTool</title>
+  <rect id="background" width="512" height="512" rx="100" fill="#fff"/>
+  <g id="artwork" transform="translate(48 48) scale(.8125)" fill="none" stroke="#000" stroke-width="15" stroke-linecap="round" stroke-linejoin="round">
+    <g id="keyboard">
+      <path id="cord" d="M180.28 165.67V143.31a27.7 27.7 0 0 1 55.4 0v3a31.3 31.3 0 0 0 62.6 0V111.08"/>
+      <path id="plug" d="M161.3 199.9v-24.23a10 10 0 0 1 10-10h17.95a10 10 0 0 1 10 10v24.23"/>
+      <path id="case" d="M54.11 199.9H22.5a15 15 0 0 0-15 15V386a15 15 0 0 0 15 15h315.56a15 15 0 0 0 15-15V214.9a15 15 0 0 0-15-15H84.11"/>
+      <path id="indicators" d="M222.37 233.13h20.38m63.76 0h20.38"/>
+      <rect x="33.72" y="265.14" width="40.74" height="40.74" rx="5"/>
+      <rect x="117.86" y="265.14" width="40.74" height="40.74" rx="5"/>
+      <rect x="202" y="265.14" width="40.74" height="40.74" rx="5"/>
+      <rect x="286.14" y="265.14" width="40.74" height="40.74" rx="5"/>
+      <rect x="33.72" y="335.61" width="40.74" height="40.74" rx="5"/>
+      <rect x="117.86" y="335.61" width="124.88" height="40.74" rx="5"/>
+      <rect x="286.14" y="335.61" width="40.74" height="40.74" rx="5"/>
+    </g>
+    <g id="mouse">
+      <path d="M448.15 111.08v95.72M427.99 210.5a56.35 56.35 0 0 1 76.51 52.64c0 20.76-13.32 36.08-13.32 54.26 0 13.31 6.19 24.34 6.19 36.8 0 26.73-20.99 41.68-49.22 41.68s-49.22-14.95-49.22-41.68c0-12.46 6.19-23.49 6.19-36.8 0-18.18-13.32-33.5-13.32-54.26a56.35 56.35 0 0 1 11.47-34.04"/>
+      <rect id="wheel" x="437.08" y="233.13" width="22.14" height="35.75" rx="11.07"/>
+      <path d="M448.15 268.88v40.8"/>
+    </g>
+  </g>
+</svg>

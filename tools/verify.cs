@@ -154,6 +154,27 @@ public static class UI {
             throw new Exception("Window unresponsive");
         return (int)answer;
     }
+    public static void MoveOnly(int x,int y){
+        if(!SetWindowPos(main,H.Zero,x,y,0,0,21))throw new Exception("Move failed");
+        Thread.Sleep(140);
+    }
+    public static void ResizeHere(int w,int h){
+        if(!SetWindowPos(main,H.Zero,0,0,Px(w),Px(h),22))throw new Exception("Resize failed");
+    }
+    public static string WindowIcons(H h){
+        var sizes=new int[2];
+        for(int i=0;i<2;i++){
+            H icon;
+            if(SendMessageTimeoutW(h,127,new H(i),H.Zero,2,3000,out icon)==H.Zero||icon==H.Zero)
+                return "class defaults";
+            using(var borrowed=Icon.FromHandle(icon))sizes[i]=borrowed.Width;
+        }
+        return sizes[0]+"/"+sizes[1];
+    }
+    public static string Geometry(){
+        Rect a,b; GetWindowRect(main,out a); GetClientRect(main,out b);
+        return String.Format("{0} {1},{2} {3}x{4} {5}x{6}",Dpi(),a.l,a.t,a.r-a.l,a.b-a.t,b.r,b.b)+" icons="+WindowIcons(main);
+    }
     public static void Resize(int w,int b){
         SetWindowPos(main,H.Zero,15,15,Px(w),Px(b),20);
         Thread.Sleep(150);
@@ -185,6 +206,34 @@ public static class UI {
         }
     }
     static int Pack(int x,int y){return (x&65535)|(y<<16);}
+    [DllImport("user32")] static extern H GetDC(H h);
+    [DllImport("user32")] static extern int ReleaseDC(H h,H dc);
+    [DllImport("gdi32")] static extern uint GetPixel(H dc,int x,int y);
+    static void SampleRows(string stage){
+        Thread.Sleep(250);
+        H dc=GetDC(main);
+        try{
+            var pixels=new StringBuilder();
+            for(int i=0;i<20;i++)pixels.AppendFormat(" {0:X6}",GetPixel(dc,Px(578),Px(235+i*34)));
+            Console.WriteLine(stage+pixels);
+        }finally{ReleaseDC(main,dc);}
+    }
+    public static void Sweep(){
+        for(int j=0;j<40;j++){
+            Sync(main,512,Pack(Px(808),Px(235+(j<20?j:39-j)*34)));
+            Thread.Sleep(6);
+        }
+        SampleRows("stop");
+        Sync(main,512,Pack(Px(1147),Px(235)));
+        Sync(main,512,Pack(Px(800),Px(100)));
+        SampleRows("outside");
+        Sync(main,512,Pack(Px(808),Px(235)));
+        PostMessage(main,522,-120<<16,Pack(Px(810),Px(300)));
+        SampleRows("scroll");
+        Sync(main,675,0);
+        SampleRows("leave");
+        Shot(main,"hover-exit");
+    }
     public static void TestPicking(H dlg) {
         foreach(int key in new[]{27,2,1}){
             Button(dlg,25);
@@ -193,7 +242,7 @@ public static class UI {
             Rect r;
             GetWindowRect(layer,out r);
             int p=Pack(453-r.l,367-r.t);
-            PostMessage(layer,512,0,p);
+            PostMessage(layer,512,0,Pack(820-r.l,708-r.t));
             if(key==27)PostMessage(layer,256,key,0);
             else {
                 PostMessage(layer,key==1?513:516,key,p);

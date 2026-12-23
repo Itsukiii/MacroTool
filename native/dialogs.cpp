@@ -1,4 +1,5 @@
 #include "dialogs.h"
+#include "geometry.h"
 #include <windowsx.h>
 #include <shellapi.h>
 #include <commctrl.h>
@@ -59,6 +60,7 @@ TimeUS duration(const J& rows,int start,int end){
     return n;
 }
 constexpr TimeUS typingGapUs=500'000;
+constexpr TimeUS longPressUs=500'000;
 enum Mod { Ctrl=1, Alt=2, Shift=4, Win=8 };
 int modifier(int vk){
     switch(vk){
@@ -74,16 +76,24 @@ wchar_t keycap(int vk,bool shifted){
     if(vk>='A'&&vk<='Z')return wchar_t(shifted?vk:vk+32);
     if(vk>='0'&&vk<='9')return shifted?L")!@#$%^&*("[vk-'0']:wchar_t(vk);
     if(vk==VK_SPACE)return L' ';
+    if(vk>=VK_NUMPAD0&&vk<=VK_NUMPAD9)return wchar_t('0'+vk-VK_NUMPAD0);
+    if(vk>=VK_MULTIPLY&&vk<=VK_DIVIDE)return L"*+\0-./"[vk-VK_MULTIPLY];
     if(vk>=VK_OEM_1&&vk<=VK_OEM_3)return (shifted?L":+<_>?~":L";=,-./\x60")[vk-VK_OEM_1];
     if(vk>=VK_OEM_4&&vk<=VK_OEM_7)return (shifted?L"{|}\"":L"[\\]'")[vk-VK_OEM_4];
     return 0;
 }
-wstring keyLabel(const J& a,int mods){
+wstring modLabel(int mods){
     wstring name;
     if(mods&Ctrl)name+=L"Ctrl + ";
     if(mods&Alt)name+=L"Alt + ";
     if(mods&Shift)name+=L"Shift + ";
     if(mods&Win)name+=L"Win + ";
+    if(!name.empty())name.resize(name.size()-3);
+    return name;
+}
+wstring keyLabel(const J& a,int mods){
+    auto name=modLabel(mods);
+    if(mods)name+=L" + ";
     int vk=a.at("vk");
     if(vk==VK_DELETE)return name+L"Delete";
     if(vk==VK_RETURN)return name+L"Enter";
@@ -97,15 +107,13 @@ struct Keys {
     std::vector<Span>& out;
     int previous=-1,up=-1;
     wchar_t preceding=0;
-    struct Stroke { int down,up,mods; };
+    // A stroke spans one base key or a connected set of overlapping printable keys.
+    struct Stroke { int down,up,mods;wstring caps;bool longPress=false; };
     std::vector<Stroke> strokes;
 
-    void append(Stroke k,int start,int end,bool linked){
-        const auto& a=rows[k.down];
-        wchar_t ch=(k.mods&~Shift)?0:keycap(a.at("vk"),k.mods&Shift);
-        TimeUS gap=0;
-        if(ch&&preceding){
-            // Measure between base keys, including any Shift transitions.
+    void append(const Stroke& k,int start,int end,bool linked){
+        if(!k.caps.empty()&&previous>=0){
+            TimeUS gap=0;
             int j=up+1;
             for(;j<k.down;++j){
                 if(rows[j].at("type")=="wait")gap+=rows[j].at("duration_us").get<TimeUS>();
@@ -115,56 +123,74 @@ struct Keys {
                 out.resize(previous+1);
                 auto& s=out.back();
                 if(s.kind!="text"){s.kind="text";s.value=preceding;}
-                if(s.value.size()<256)s.value+=ch;
-                else if(s.value.size()==256)s.value+=L'…';
+                s.value.append(k.caps,0,257-s.value.size());
+                if(s.value.size()==257)s.value.back()=L'…';
                 s.elapsed+=duration(rows,s.end,end);
-                s.end=end;s.linked=linked;
-                up=k.up;preceding=ch;
+                s.end=end;s.linked=linked;up=k.up;
                 return;
             }
         }
-        previous=int(out.size());up=k.up;preceding=ch;
-        out.push_back({start,end,k.mods?"chord":"tap",keyLabel(a,k.mods),duration(rows,start,end),linked});
+        previous=k.caps.empty()?-1:int(out.size());up=k.up;
+        if(previous>=0)preceding=k.caps.front();
+        bool text=k.caps.size()>1;
+        out.push_back({start,end,text?"text":k.longPress?"long":k.mods?"chord":"tap",
+            text?k.caps:keyLabel(rows[k.down],k.mods),duration(rows,start,end),linked});
     }
 
-    // Commit only after every key is paired. Reject repeats and overlapping bases.
     int block(int start){
         strokes.clear();
         std::array<int,16> held{};
-        int mods=0,base=-1;
+        struct Press {int vk,down;TimeUS time;};
+        std::array<Press,256> active;
+        int count=0,mods=0,seen=0;
+        TimeUS time=0;
         for(int i=start;i<int(rows.size());++i){
             const auto& a=rows[i];
             const auto& t=a.at("type");
-            if(t=="wait")continue;
+            if(t=="wait"){time+=a.at("duration_us").get<TimeUS>();continue;}
             if(t!="key_down"&&t!="key_up")break;
             int vk=a.at("vk"),m=modifier(vk);
-            if(vk==VK_PROCESSKEY||vk==VK_PACKET||vk==0||vk==255)break;
+            if(vk==VK_PROCESSKEY||vk==VK_PACKET||vk<=0||vk>=255)break;
             if(t=="key_down"){
-                if(base>=0)break;
                 if(m){
-                    if(mods&m)break;
-                    held[m]=i;mods|=m;
+                    if((mods&m)||(count&&m!=Shift))break;
+                    held[m]=i;mods|=m;seen|=m;
                 }else{
-                    base=i;
-                    strokes.push_back({i,-1,mods});
+                    wchar_t ch=(mods&~Shift)?0:keycap(vk,mods&Shift);
+                    if(!count)strokes.push_back({i,-1,mods,{}});
+                    else if(!ch||strokes.back().caps.empty())break;
+                    for(int j=0;j<count;++j)if(active[j].vk==vk)return start;
+                    active[count++]={vk,i,time};
+                    auto& caps=strokes.back().caps;
+                    if(ch&&caps.size()<257)caps+=caps.size()==256?L'…':ch;
                 }
                 continue;
             }
-            int down=m?held[m]:base;
-            if((m&&!(mods&m))||down<0||inputId(rows[down])!=inputId(a))break;
             if(m){
-                if(strokes.empty()&&down==start&&mods==m){
-                    append({down,i,0},start,i+1,false);return i+1;
-                }
-                if(strokes.empty()||held[m]>strokes.back().down)break;
+                if(!(mods&m)||inputId(rows[held[m]])!=inputId(a))break;
+                if(!strokes.empty()&&held[m]>strokes.back().down&&m!=Shift)break;
                 mods&=~m;
             }else{
-                strokes.back().up=i;base=-1;
+                int j=0;while(j<count&&active[j].vk!=vk)++j;
+                if(j==count||inputId(rows[active[j].down])!=inputId(a))break;
+                auto& k=strokes.back();
+                if(time-active[j].time>=longPressUs){
+                    if(k.caps.size()>1)break;
+                    k.caps.clear();k.longPress=!k.mods;
+                }
+                k.up=i;active[j]=active[--count];
             }
-            if(mods||base>=0)continue;
+            if(mods||count)continue;
+            if(strokes.empty()){
+                bool single=(seen&(seen-1))==0;
+                auto name=single?keyText(rows[start]):modLabel(seen);
+                out.push_back({start,i+1,single?"tap":"chord",name,time});
+                previous=-1;return i+1;
+            }
+
             int pos=start;
             for(int p=0;p<int(strokes.size());++p){
-                auto k=strokes[p];
+                const auto& k=strokes[p];
                 bool shared=p+1<int(strokes.size());
                 int end=i+1;
                 if(shared){
@@ -269,7 +295,7 @@ wstring describe(const J& rows,const Span& s){
     const J& a=rows[s.start];
     const string& kind=s.kind.empty()?a.at("type").get_ref<const string&>():s.kind;
     if(!s.value.empty()){
-        wstring label=s.kind=="text"?L"连续输入":s.kind=="chord"?L"组合键":L"按键";
+        wstring label=s.kind=="text"?L"连续输入":s.kind=="chord"?L"组合键":s.kind=="long"?L"长按":L"按键";
         return label+L"　"+s.value+(s.kind=="text"?L"　美式键位":L"")+L"　"+millis(s.elapsed)+L" ms";
     }
     const TimeUS us=duration(rows,s.start,s.end);
@@ -303,114 +329,138 @@ wstring describe(const J& rows,const Span& s){
 
 namespace {
 struct Overlay {
-    HWND shade=nullptr, ring=nullptr, shield=nullptr;
+    HWND wnd{};
     int x=GetSystemMetrics(SM_XVIRTUALSCREEN),y=GetSystemMetrics(SM_YVIRTUALSCREEN);
     int w=GetSystemMetrics(SM_CXVIRTUALSCREEN),h=GetSystemMetrics(SM_CYVIRTUALSCREEN);
-    bool done=false, ok=false;
-    POINT point{};
+    bool done=false,ok=false,picking=false,queued=false,failed=false;
+    POINT point{},latest{},center{};
     UINT down=0;
+    HDC dc{};
+    HBITMAP bitmap{};
+    HGDIOBJ saved{};
+    DWORD* pixels{};
+    HMONITOR monitor{};
+    std::vector<DWORD> stamp;
+    RECT previous{};
+    int radius=0;
+    static constexpr DWORD dim=0x99000000,orange=0xfff3a433;
+    static constexpr UINT present=WM_APP+62;
 
-    void aim(POINT p){
-        // Only change the window regions, never read pixels from the desktop.
-        UINT dpi=GetDpiForWindow(shade),unused=96;
-        using Query=HRESULT(WINAPI*)(HMONITOR,int,UINT*,UINT*);
-        static auto query=(Query)GetProcAddress(LoadLibraryW(L"shcore.dll"),"GetDpiForMonitor");
-        if(query) query(MonitorFromPoint(p,MONITOR_DEFAULTTONEAREST),0,&dpi,&unused);
-        int r=MulDiv(77,dpi,96), thick=MulDiv(5,dpi,96), dot=MulDiv(4,dpi,96);
-        int l=p.x-x-r,t=p.y-y-r;
-        HRGN black=CreateRectRgn(0,0,w,h);
-        HRGN hole=CreateEllipticRgn(l,t,l+2*r,t+2*r);
-        CombineRgn(black,black,hole,RGN_DIFF);
-        DeleteObject(hole);
-        if(!SetWindowRgn(shade,black,TRUE))DeleteObject(black);
-        HRGN outline=CreateEllipticRgn(0,0,2*r,2*r);
-        HRGN inner=CreateEllipticRgn(thick,thick,2*r-thick,2*r-thick);
-        HRGN pin=CreateEllipticRgn(r-dot,r-dot,r+dot,r+dot);
-        CombineRgn(outline,outline,inner,RGN_DIFF);
-        CombineRgn(outline,outline,pin,RGN_OR);
-        DeleteObject(inner); DeleteObject(pin);
-        if(!SetWindowRgn(ring,outline,TRUE))DeleteObject(outline);
-        SetWindowPos(ring,nullptr,p.x-r,p.y-r,2*r,2*r,SWP_NOACTIVATE|SWP_NOZORDER);
+    bool aim(POINT p){
+        if(monitor&&p.x==center.x&&p.y==center.y)return true;
+        auto screen=MonitorFromPoint(p,MONITOR_DEFAULTTONEAREST);
+        if(monitor!=screen){
+            UINT dpi=screenDpi(screen);
+            int r=MulDiv(77,dpi,96),inner=r-MulDiv(5,dpi,96),dot=MulDiv(4,dpi,96);
+            if(r!=radius){
+                radius=r;
+                try{stamp.resize(4*r*r);}catch(...){return false;}
+                for(int j=-r;j<r;++j)for(int i=-r;i<r;++i){
+                    int d=i*i+j*j;
+                    // Alpha 1 keeps the aperture hit-testable without a second input window.
+                    stamp[(j+r)*2*r+i+r]=d>=r*r?dim:d>=inner*inner||d<=dot*dot?orange:picking?0x01000000:0;
+                }
+            }
+        }
+        int l=p.x-x-radius,t=p.y-y-radius;
+        RECT rect{l,t,l+2*radius,t+2*radius},bounds{0,0,w,h},area{},dirty{};
+        IntersectRect(&area,&bounds,&rect);
+        UnionRect(&dirty,&previous,&area);
+        for(int j=previous.top;j<previous.bottom;j++)
+            std::fill_n(pixels+size_t(j)*w+previous.left,previous.right-previous.left,dim);
+        for(int j=area.top;j<area.bottom;j++)
+            std::copy_n(stamp.data()+((j-t)*2*radius+area.left-l),area.right-area.left,pixels+size_t(j)*w+area.left);
+        POINT origin{x,y},src{};
+        SIZE size{w,h};
+        BLENDFUNCTION blend{AC_SRC_OVER,0,255,AC_SRC_ALPHA};
+        UPDATELAYEREDWINDOWINFO info{sizeof(info),nullptr,&origin,&size,dc,&src,0,&blend,ULW_ALPHA,monitor?&dirty:nullptr};
+        if(!UpdateLayeredWindowIndirect(wnd,&info))return false;
+        monitor=screen;previous=area;center=p;
+        return true;
     }
-    static LRESULT CALLBACK proc(HWND wnd,UINT m,WPARAM wp,LPARAM lp){
-        auto self=(Overlay*)GetWindowLongPtrW(wnd,GWLP_USERDATA);
-        if(!self) return DefWindowProcW(wnd,m,wp,lp);
+    static LRESULT CALLBACK proc(HWND hwnd,UINT m,WPARAM wp,LPARAM lp){
+        auto self=(Overlay*)GetWindowLongPtrW(hwnd,GWLP_USERDATA);
+        if(!self)return DefWindowProcW(hwnd,m,wp,lp);
         POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
         switch(m){
-        case WM_PAINT: {
-            PAINTSTRUCT ps{};
-            auto dc=BeginPaint(wnd,&ps);
-            SetDCBrushColor(dc,wnd==self->ring?RGB(243,164,51):0);
-            FillRect(dc,&ps.rcPaint,(HBRUSH)GetStockObject(DC_BRUSH));
-            EndPaint(wnd,&ps); return 0;
-        }
-        case WM_TIMER:
-            clearPreview(); return 0;
-        case WM_DISPLAYCHANGE: case WM_CLOSE:
-            if(self->shield)self->done=true;
+        case WM_ERASEBKGND:return 1;
+        case WM_PAINT:ValidateRect(hwnd,nullptr);return 0;
+        case WM_NCHITTEST:return self->picking?HTCLIENT:HTTRANSPARENT;
+        case WM_TIMER:case WM_DISPLAYCHANGE:case WM_CLOSE:case WM_DPICHANGED:
+            if(self->picking)self->done=true;
             else clearPreview();
             return 0;
         case WM_MOUSEMOVE:
-            ClientToScreen(wnd,&p);
-            self->aim(p);return 0;
-        case WM_LBUTTONDOWN: case WM_RBUTTONDOWN:
-            ClientToScreen(wnd,&p);
-            self->point=p;
-            self->down=m;
-            SetCapture(wnd);
+            if(!self->picking)return 0;
+            ClientToScreen(hwnd,&p);self->latest=p;
+            if(self->queued)return 0;
+            self->queued=PostMessageW(hwnd,present,0,0)!=FALSE;
+            if(self->queued)return 0;
+            [[fallthrough]];
+        case present:
+            self->queued=false;
+            if(!self->done&&!self->aim(self->latest))self->done=self->failed=true;
             return 0;
-        case WM_LBUTTONUP: case WM_RBUTTONUP:
+        case WM_LBUTTONDOWN:case WM_RBUTTONDOWN:
+            if(!self->down){
+                ClientToScreen(hwnd,&p);
+                self->point=p;self->down=m;SetCapture(hwnd);
+            }
+            return 0;
+        case WM_LBUTTONUP:case WM_RBUTTONUP:
             if(self->down+1==m){
-                self->ok=m==WM_LBUTTONUP;
-                self->done=true;
+                self->ok=m==WM_LBUTTONUP;self->done=true;
             }
             return 0;
         case WM_KEYDOWN:
             if(wp==VK_ESCAPE&&!self->down)self->done=true;
             return 0;
+        case WM_CANCELMODE:case WM_CAPTURECHANGED:
+            if(self->picking)self->done=true;
+            return 0;
         case WM_ACTIVATE:
-            if(self->shield==wnd && LOWORD(wp)==WA_INACTIVE)self->done=true;
+            if(self->picking&&LOWORD(wp)==WA_INACTIVE)self->done=true;
             break;
         }
-        return DefWindowProcW(wnd,m,wp,lp);
+        return DefWindowProcW(hwnd,m,wp,lp);
     }
-    bool show(POINT p, bool picking){
+    bool show(POINT p,bool input){
+        picking=input;
         WNDCLASSW wc{};
-        wc.lpszClassName=L"MacroTool.Aim";
-        wc.lpfnWndProc=proc;
-        wc.hInstance=GetModuleHandleW(nullptr);
-        wc.hCursor=LoadCursorW(nullptr,IDC_CROSS);
+        wc.lpszClassName=L"MacroTool.Aim";wc.lpfnWndProc=proc;
+        wc.hInstance=GetModuleHandleW(nullptr);wc.hCursor=LoadCursorW(nullptr,IDC_CROSS);
         RegisterClassW(&wc);
-        auto layer=[&](bool input, HWND owner){
-            DWORD style=WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_LAYERED;
-            if(!input)style|=WS_EX_TRANSPARENT|WS_EX_NOACTIVATE;
-            HWND wnd=CreateWindowExW(style,wc.lpszClassName,L"",WS_POPUP,x,y,w,h,owner,nullptr,wc.hInstance,nullptr);
-            if(wnd)SetWindowLongPtrW(wnd,GWLP_USERDATA,(LONG_PTR)this);
-            return wnd;
-        };
-        shade=layer(false,nullptr);
-        ring=layer(false,shade);
-        if(!shade||!ring)return false;
-        SetLayeredWindowAttributes(shade,0,153,LWA_ALPHA);
-        SetLayeredWindowAttributes(ring,0,255,LWA_ALPHA);
-        aim(p);
-        ShowWindow(shade,SW_SHOWNOACTIVATE);
-        ShowWindow(ring,SW_SHOWNOACTIVATE);
-        if(picking){
-            // An almost invisible input layer covers the hole as well as the shade.
-            shield=layer(true,ring);
-            if(!shield||!SetLayeredWindowAttributes(shield,0,1,LWA_ALPHA))return false;
-            ShowWindow(shield,SW_SHOW);
-            SetForegroundWindow(shield);
-            SetFocus(shield);
-        }else if(!SetTimer(shade,1,1000,nullptr))return false;
+        DWORD style=WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_LAYERED;
+        if(!input)style|=WS_EX_TRANSPARENT|WS_EX_NOACTIVATE;
+        wnd=CreateWindowExW(style,wc.lpszClassName,L"",WS_POPUP,x,y,w,h,nullptr,nullptr,wc.hInstance,nullptr);
+        if(!wnd||w<=0||h<=0)return false;
+        BITMAPINFO bi{};
+        bi.bmiHeader={sizeof(BITMAPINFOHEADER),w,-h,1,32,BI_RGB};
+        dc=CreateCompatibleDC(nullptr);
+        if(!dc)return false;
+        bitmap=CreateDIBSection(dc,&bi,DIB_RGB_COLORS,(void**)&pixels,nullptr,0);
+        if(!bitmap||!(saved=SelectObject(dc,bitmap)))return false;
+        std::fill_n(pixels,size_t(w)*h,dim);
+        POINT current{};
+        if(input&&GetCursorPos(&current))p=current;
+        if(!aim(p))return false;
+        SetWindowLongPtrW(wnd,GWLP_USERDATA,(LONG_PTR)this);
+        if(!input&&!SetTimer(wnd,1,1000,nullptr))return false;
+        ShowWindow(wnd,input?SW_SHOW:SW_SHOWNOACTIVATE);
+        if(input){SetForegroundWindow(wnd);SetFocus(wnd);}
         return true;
     }
     void clear(){
-        if(shield)DestroyWindow(shield);
-        if(ring)DestroyWindow(ring);
-        if(shade)DestroyWindow(shade);
-        shield=ring=shade=nullptr;
+        if(wnd){
+            SetWindowLongPtrW(wnd,GWLP_USERDATA,0);
+            KillTimer(wnd,1);
+            if(GetCapture()==wnd)ReleaseCapture();
+            DestroyWindow(wnd);wnd=nullptr;
+        }
+        if(saved)SelectObject(dc,saved);
+        if(bitmap)DeleteObject(bitmap);
+        if(dc){DeleteDC(dc);GdiFlush();}
+        saved=nullptr;bitmap=nullptr;dc=nullptr;
     }
     ~Overlay(){clear();}
 };
@@ -423,6 +473,7 @@ bool pick(HWND dialog, POINT& p){
     if(!GetCursorPos(&p)){
         RECT r{};GetWindowRect(dialog,&r);p={(r.left+r.right)/2,(r.top+r.bottom)/2};
     }
+    HWND focus=GetFocus();
     Overlay cover;
     ShowWindow(dialog,SW_HIDE);
     if(cover.show(p,true)){
@@ -436,11 +487,13 @@ bool pick(HWND dialog, POINT& p){
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
-    }else alert(dialog,L"无法创建屏幕遮罩。");
+    }else cover.failed=true;
     cover.clear();
     if(IsWindow(dialog)){
         ShowWindow(dialog,SW_SHOW);
         SetForegroundWindow(dialog);
+        if(IsChild(dialog,focus))SetFocus(focus);
+        if(cover.failed)alert(dialog,L"无法绘制屏幕遮罩。");
     }
     if(cover.ok)p=cover.point;
     return cover.ok;
@@ -514,6 +567,7 @@ struct Form {
     Canvas cv;
     std::map<HWND,Part> parts;
     BOOL animate=FALSE;
+    bool ticking=false;
 
     virtual ~Form(){if(font)DeleteObject(font);DeleteObject(back);DeleteObject(field);DeleteObject(list);}
     virtual void init()=0;
@@ -621,7 +675,15 @@ struct Form {
 
     void redraw(HWND c){
         InvalidateRect(c,nullptr,FALSE);
-        if(animate)SetTimer(h,1,16,nullptr);
+        if(animate&&!ticking&&IsWindowVisible(h))ticking=SetTimer(h,1,USER_TIMER_MINIMUM,nullptr)!=0;
+    }
+    void settle(){
+        if(ticking)KillTimer(h,1);
+        ticking=false;
+        for(auto& [c,p]:parts){
+            p.hover=false;p.glow=0;p.changed=0;
+            InvalidateRect(c,nullptr,FALSE);
+        }
     }
     void tick(){
         bool again=false;
@@ -637,7 +699,7 @@ struct Form {
                 if(now-p.changed>=140)p.changed=0;else again=true;
             }
         }
-        if(!again)KillTimer(h,1);
+        if(!again){KillTimer(h,1);ticking=false;}
     }
     static LRESULT CALLBACK onButton(HWND c,UINT m,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR data){
         auto& self=*(Form*)data;
@@ -658,6 +720,9 @@ struct Form {
                 if(!(lp&(1L<<30)))PostMessageW(c,BM_CLICK,0,0);
                 return 0;
             }
+        }
+        if(m==WM_CANCELMODE||(m==WM_SHOWWINDOW&&!wp)||(m==WM_ENABLE&&!wp)){
+            p.hover=false;p.glow=0;p.changed=0;InvalidateRect(c,nullptr,FALSE);
         }
         if((m==WM_MOUSEMOVE&&!p.hover)||m==WM_MOUSELEAVE){
             p.hover=m==WM_MOUSEMOVE;
@@ -689,7 +754,7 @@ struct Form {
 
     template<class Paint> void render(HDC dc,RECT r,unsigned bg,Paint paint){
         if(!dc||r.right<=r.left||r.bottom<=r.top)return;
-        if(!cv.rt)cv.device(false);
+        if(!cv.rt)cv.device();
         if(FAILED(cv.rt->BindDC(dc,&r)))return;
         cv.rt->SetDpi(float(dpi),float(dpi));
         cv.rt->BeginDraw();cv.rt->Clear(D2D1::ColorF(bg));
@@ -808,7 +873,13 @@ struct Form {
                 }
                 return TRUE;
             }
+            case WM_SHOWWINDOW:if(!wp)self->settle();break;
+            case WM_ACTIVATE:if(LOWORD(wp)==WA_INACTIVE)self->settle();break;
+            case WM_SETTINGCHANGE:
+                SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&self->animate,0);
+                self->settle();break;
             case WM_DPICHANGED:
+                self->settle();
                 self->rescale(HIWORD(wp));
                 self->size(self->height,true,(RECT*)lp);
                 return TRUE;
@@ -1062,7 +1133,7 @@ struct PrefForm final:Form{
         button(Folder,L"打开配置目录",346,294,132);
         label(L"MacroTool",80,354,104,-1,Heading,26);
         label(MT_VERSION,190,355,120,-1,Subtle,26);
-        label(L"开发者   Itsuki",80,380,215,-1,Subtle,24);
+        label(L"Itsuki",80,380,215,-1,Subtle,24);
         HWND link=button(Github,L"GitHub",370,363,108,34);
         HWND tip=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP,
             0,0,0,0,h,nullptr,GetModuleHandleW(nullptr),nullptr);
@@ -1179,10 +1250,11 @@ J editAction(HWND owner,const J& rows,Span span){
     if(span.start>=0){
         f.a=rows.at(span.start);
         if(!span.kind.empty()){
-            if((span.kind!="tap"&&span.kind!="click"&&span.kind!="hold")||
+            bool tap=span.kind=="tap"||span.kind=="long";
+            if((!tap&&span.kind!="click"&&span.kind!="hold")||
                span.end-span.start>3||(span.end-span.start==3&&rows.at(span.start+1).at("type")!="wait"))
                 return "full";
-            f.a["type"]=span.kind=="tap"?"tap":"click";
+            f.a["type"]=tap?"tap":"click";
             f.a["hold_us"]=duration(rows,span.start,span.end);
         }
     }else f.a=J::object();

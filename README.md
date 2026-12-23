@@ -1,4 +1,4 @@
-# MacroTool 0.9.2
+# MacroTool 0.9.3
 
 Windows 10 / 11 x64 键鼠录制与回放工具。C++20、Win32、Direct2D、DirectWrite，便携单文件运行。
 
@@ -15,9 +15,16 @@ Windows 10 / 11 x64 键鼠录制与回放工具。C++20、Win32、Direct2D、Dir
 7. 标题栏支持拖动、图钉置顶和最小化。默认关闭方式为「每次询问」，弹框前会停止当前任务并保留录制草稿，取消后不会续跑。预先选定「最小化至托盘」时，关闭窗口后任务继续。双击托盘图标或再次启动可恢复。普通最小化不会停止任务。
 8. 用 Tab 或 Shift+Tab 在可见控件间切换，空格切换复选框，Enter 激活按钮。下拉列表支持方向键、Enter 和 Esc。窄屏可用「运行配置」收起左栏，配置较长时用滚轮或 Page Up / Page Down 翻页。
 
+## 0.9.3 使用提示
+
+- 应用图标来自 [MacroTool.svg](assets/MacroTool.svg)。标题栏、Windows 大小图标及托盘共用同一组多尺寸资源。[查看从 EXE 提取的图标](docs/native/icons.png)。
+- 退出时记住正常窗口的逻辑大小和物理位置。移动到另一块缩放不同的显示器后，窗口按目标 DPI 恢复。旧位置不可用时，会将窗口移回可用工作区。
+- 取点时橙圈、中心点和暗层一起绘制。以左键按下位置为准，右键或 Esc 取消。行内定位只预览约一秒。
+- 停止录制时，为本轮保留且尚未松开的键或鼠标按钮补记抬起。按住 Ctrl 依次执行 C 和停止热键时，不必先松开 Ctrl。追加录制不会改写原有动作。若出现配对提示，请切换完整视图核对。
+
 ## 键盘简化视图
 
-[简化视图](docs/native/keyboard.png)和[完整视图](docs/native/keyboard-full.png)使用同一份原始动作。普通按键和组合键显示总耗时。连续两个以上可打印键之间，从上个主键抬起到下个主键按下累计等待不超过 500 ms 时合成一行。Shift 可参与大小写和符号，快捷键、特殊键、鼠标及超时会中断合并。标注“美式键位”的内容按美式键帽和 Shift 展示，未记录键盘布局、Caps Lock 或输入法上屏结果。长序列截断显示，完整视图可逐条核对。
+[简化视图](docs/native/keyboard.png)和[完整视图](docs/native/keyboard-full.png)使用同一份原始动作。普通按键和组合键显示总耗时。连续两个以上可打印键之间，从上个主键抬起到下个主键按下累计等待不超过 500 ms 时合成一行。短暂交叠的可打印键按按下顺序显示，例如 [asd 和 hello](docs/native/overlap.png)。支持数字小键盘及明确的运算符。普通主键按住至少 500 ms 单独显示长按。配对完整且交叠的不同修饰键可单独构成组合。Shift 可参与大小写和符号，快捷键、特殊键、鼠标及超时会中断合并。标注“美式键位”的内容按美式键帽和 Shift 展示，未记录键盘布局、Caps Lock 或输入法上屏结果。长序列截断显示，完整视图可逐条核对。
 
 选中行后用复制图标或 Ctrl+D 在其后插入副本。移动、删除和复制均覆盖整行原始动作，含内部等待。相邻副本满足条件时会重新合并显示。按住 Ctrl 连续操作时，各组合键分行显示。编辑涉及共用修饰键时会先展开，原操作取消，请核对按下和抬起再编辑。自动重复或无法配对的动作保留原始行。
 
@@ -40,7 +47,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 - dist/MacroTool/MacroTool.exe 可独立运行。
 - dist/MacroTool-win-x64.zip 仅含上述 EXE。
 - dist/diagnostics/pointer_probe.exe 是[现场指针诊断工具](docs/指针测量.md)。
-- native 下为应用源码和三组 CTest 测试，tests/v1 为兼容性样本。第三方 JSON 使用内置的 [nlohmann/json 3.12.0](third_party/nlohmann/LICENSE.MIT)。
-- 图标采用内嵌矢量轮廓，详见[图标来源与许可](third_party/README.md)。正常构建不需要下载图标或安装转换器。
+- native 下为应用源码和四组 CTest 测试，tests/v1 为兼容性样本。第三方 JSON 使用内置的 [nlohmann/json 3.12.0](third_party/nlohmann/LICENSE.MIT)。
+- 应用品牌只维护 assets/MacroTool.svg。更新 SVG 后执行 `powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/icons.ps1`，重新构建后执行 `powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify-icons.ps1`。已附生成的 ICO，正常编译直接使用。脚本按当前 SVG 的路径、圆角矩形和变换渲染，设计结构改变时应复核。
+- 功能图标采用内嵌矢量轮廓，详见[图标来源与许可](third_party/README.md)。正常构建不需要下载图标或安装转换器。
 - 在隔离测试桌面关闭全部 MacroTool 后，可运行 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify.ps1 -Exe dist/MacroTool/MacroTool.exe。此脚本会刷新 docs/native 下的截图。只有在独立、无其他输入的测试桌面才添加 -Record。
 - [验收报告](docs/验收报告.md)记录实测范围及尚待现场核验项。[界面验证](docs/native/README.md)附截图及自动化记录。

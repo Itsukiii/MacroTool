@@ -44,15 +44,26 @@ struct Canvas {
             dw->CreateEllipsisTrimmingSign(f,&dots);f->SetTrimming(&trim,dots);drop(dots);
         }
     }
-    void device(bool withLogo=true){
+    void device(){
         auto props=D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE));
         verify(factory->CreateDCRenderTarget(&props,&rt));
         verify(rt->CreateSolidColorBrush(D2D1::ColorF(0u),&pen));
-        if(!withLogo)return;
+    }
+    int logoPixels=0;
+    void loadLogo(int pixels){
+        if(logo&&logoPixels==pixels)return;
+        drop(logo);
+        logoPixels=pixels;
+        // Reuse the exact PNG frame in the executable's group icon.
+        auto group=FindResourceW(nullptr,MAKEINTRESOURCE(101),RT_GROUP_ICON);
+        if(!group)return;
+        auto data=static_cast<BYTE*>(LockResource(LoadResource(nullptr,group)));
+        if(!data)return;
+        int id=LookupIconIdFromDirectoryEx(data,TRUE,pixels,pixels,LR_DEFAULTCOLOR);
         IWICImagingFactory* wic{};IWICStream* stream{}; IWICBitmapDecoder* decoder{};
         IWICBitmapFrameDecode* frame{}; IWICFormatConverter* cv{};
-        HRSRC res=FindResourceW(nullptr,MAKEINTRESOURCE(102),RT_RCDATA);
+        HRSRC res=FindResourceW(nullptr,MAKEINTRESOURCE(id),RT_ICON);
         if(res&&SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&wic)))&&
            SUCCEEDED(wic->CreateStream(&stream))&&SUCCEEDED(stream->InitializeFromMemory((BYTE*)LockResource(LoadResource(nullptr,res)),SizeofResource(nullptr,res)))&&
            SUCCEEDED(wic->CreateDecoderFromStream(stream,nullptr,WICDecodeMetadataCacheOnLoad,&decoder))&&

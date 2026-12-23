@@ -34,7 +34,7 @@ int main(){
     assert(summarize(J::array({a,w,b}))[0].kind=="hold");
     J k={{"type","key_down"},{"vk",65},{"scan",30},{"extended",false}},u=k;
     u["type"]="key_up";
-    assert(summarize(J::array({k,w,u}))[0].kind=="tap");
+    assert(summarize(J::array({k,w,u}))[0].kind=="long");
     assert(summarize(J::array({k,k,u})).size()==3);
     assert(summarize(J::array({a,k,b,u})).size()==4);
     auto key=[](int vk,bool up=false)->J{
@@ -71,16 +71,30 @@ int main(){
     assert(split.size()==4&&split[0].linked&&split[2].linked);
     for(int code:{VK_TAB,VK_RETURN,VK_BACK,VK_DELETE,VK_LEFT,VK_F5}){
         auto special=check({k,u,d(code),w,uKey(code),k,u});
-        assert(special.size()==3&&special[1].kind=="tap");
+        assert(special.size()==3&&special[1].kind=="long");
     }
     assert(check({k,u,a,b,k,u}).size()==3);
     assert(check({k,u,ctrl,k,u,release,k,u}).size()==3);
     assert(check({k,w,w,w,u})[0].elapsed==1500000);
-    for(auto bad:{J::array({k,w,k,u}),J::array({ctrl,k,u}),J::array({k,d('B'),u,uKey('B')}),
+    for(auto bad:{J::array({k,w,k,u}),J::array({ctrl,k,u}),J::array({k,d(VK_RETURN),u,uKey(VK_RETURN)}),
                   J::array({ctrl,k,k,u,release}),J::array({k,move,u}),J::array({u,k}),J::array({k,uKey('A')})}){
         auto raw=check(bad);
         assert(raw.size()==bad.size());
     }
+    auto delay=[](int us)->J{return {{"type","wait"},{"duration_us",us}};};
+    auto asd=check({delay(1707648),k,delay(65964),d('S'),delay(56003),u,delay(21982),d('D'),delay(35966),uKey('S'),delay(58022),uKey('D')});
+    assert(asd.size()==2&&asd[1].start==1&&asd[1].end==12&&asd[1].value==L"asd"&&asd[1].elapsed==237937);
+    assert(check({d('H'),d('E'),uKey('H'),d('L'),uKey('E'),uKey('L'),d('L'),d('O'),uKey('O'),uKey('L')})[0].value==L"hello");
+    assert(check({k,d('B'),uKey('B'),u})[0].value==L"ab");
+    assert(check({k,shift,d('B'),off,uKey('B'),u})[0].value==L"aB");
+    assert(check({k,u,w,k,u})[0].value==L"aa");
+    assert(check({k,w,w,w,u,d('B'),uKey('B')})[0].kind=="long");
+    assert(check({k,w,w,w,u,d('B'),uKey('B')}).size()==2);
+    assert(check({ctrl,shift,release,off})[0].value==L"Ctrl + Shift");
+    assert(check({ctrl,release,shift,off}).size()==2);
+    J pad=J::array();
+    for(int v:{VK_NUMPAD1,VK_ADD,VK_SUBTRACT,VK_MULTIPLY,VK_DIVIDE,VK_DECIMAL,VK_NUMPAD0,VK_RETURN}){pad.push_back(d(v));pad.push_back(uKey(v));}
+    auto calc=check(pad);assert(calc.size()==2&&calc[0].value==L"1+-*/.0");
     J many=J::array();
     for(int i=0;i<5000;++i){many.push_back(k);many.push_back(u);}
     auto compact=check(many);

@@ -1,0 +1,26 @@
+before preview 1 focus 1
+during preview 1 focus 1 overlay 0
+resources 0 44 31 47910912 17
+resources 10 44 30 81108992 17
+resources 20 44 30 81108992 17
+resources 30 44 30 81108992 17
+resources 40 44 30 81108992 17
+resources 49 44 30 81108992 17
+hitHole 50 blankDuringPick 0 previewPass 50 clickOK 50
+cross dpi=144 radius=116 dot=1 hole=1 submit=1
+cross dpi=144 radius=116 dot=1 hole=1 submit=1
+cross dpi=96 radius=77 dot=1 hole=1 submit=1
+cross dpi=96 radius=77 dot=1 hole=1 submit=1
+cross dpi=144 radius=116 dot=1 hole=1 submit=1
+cross dpi=144 radius=116 dot=1 hole=1 submit=1
+displayCancel 1
+previewExpired 1 captureReleased 1
+resources 51 44 29 47935488 17
+initial nonBase=0 invalid=0 hover=0 fade=0 timer=0
+row nonBase=1 invalid=0 hover=1 fade=0 timer=0
+remove nonBase=0 invalid=0 hover=1 fade=0 timer=0
+outside nonBase=0 invalid=0 hover=1 fade=0 timer=0
+leave nonBase=0 invalid=0 hover=0 fade=0 timer=0
+deactivate nonBase=0 invalid=0 hover=0 fade=0 timer=0
+animationOff nonBase=0 invalid=0 hover=0 fade=0 timer=0
+selected 0 position 0

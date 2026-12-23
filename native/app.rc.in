@@ -1,6 +1,5 @@
 #include <windows.h>
 101 ICON "@CMAKE_SOURCE_DIR@/assets/MacroTool.ico"
-102 RCDATA "@CMAKE_SOURCE_DIR@/assets/MacroTool.png"
 103 RCDATA "@CMAKE_SOURCE_DIR@/assets/itsuki-dark.png"
 104 RCDATA "@CMAKE_SOURCE_DIR@/third_party/nlohmann/LICENSE.MIT"
 105 RCDATA "@CMAKE_SOURCE_DIR@/third_party/octicons/LICENSE"

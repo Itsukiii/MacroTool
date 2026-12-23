@@ -87,7 +87,7 @@ struct OptionList:Canvas {
         WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=GetModuleHandleW(nullptr);
         wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.lpszClassName=L"MacroTool.Options";
         RegisterClassW(&wc);
-        init();device(false);
+        init();device();
         HWND prev=GetFocus();
         HWND h=CreateWindowExW(WS_EX_TOOLWINDOW,wc.lpszClassName,L"选择",WS_POPUP,x,y,w,height,GetAncestor(anchor,GA_ROOT),nullptr,wc.hInstance,this);
         if(!h)return -1;

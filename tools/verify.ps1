@@ -1,5 +1,5 @@
 ﻿# Run in a separate PowerShell process on an isolated Windows test desktop.
-param([string]$Exe="build/x64/MacroTool.exe",[switch]$SkipMetrics,[switch]$Record,[switch]$ScreensOnly)
+param([string]$Exe="build/x64/MacroTool.exe",[switch]$SkipMetrics,[switch]$Record,[switch]$MixedOnly,[switch]$GeometryOnly,[switch]$ScreensOnly)
 $ErrorActionPreference="Stop"
 if(Get-Process -Name MacroTool -ErrorAction SilentlyContinue) { throw "MacroTool already running" }
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
@@ -151,7 +151,49 @@ function Test-Keyboard {
  CheckRows (@($base[8])+$base[0..7]+$base[9..($base.Length-1)]) 'move chord range'
  CloseCheck
  "Keyboard toggle, shared modifier, clone, delete and move passed"
- $event.actions=$base[0..7]*1250
+ $tenK=$base[0..7]*1250
+ # Overlapping input with an independent leading wait
+ function PairKey($v,$scan,$up=$false){$row=KeyRow $v $up;$row.scan=$scan;$row}
+ $event.name="交叠输入与长按"
+ $event.actions=@(
+   DelayRow 1707648
+   PairKey 65 30;DelayRow 65964;PairKey 83 31;DelayRow 56003;PairKey 65 30 $true
+   DelayRow 21982;PairKey 68 32;DelayRow 35966;PairKey 83 31 $true;DelayRow 58022;PairKey 68 32 $true
+   DelayRow 680000
+   KeyRow 72;DelayRow 44000;KeyRow 69;DelayRow 37000;KeyRow 72 $true
+   KeyRow 76;DelayRow 20000;KeyRow 69 $true;DelayRow 41000;KeyRow 76 $true
+   KeyRow 76;DelayRow 39000;KeyRow 79;KeyRow 79 $true;KeyRow 76 $true
+   DelayRow 580000
+   KeyRow 162;KeyRow 160;DelayRow 85000;KeyRow 162 $true;KeyRow 160 $true
+   KeyRow 65;DelayRow 1500000;KeyRow 65 $true;Stroke 66
+   DelayRow 650000
+   Stroke 97;Stroke 107;Stroke 98;Stroke 110;Stroke 99
+   foreach($n in 1..29){Stroke 116}
+ )
+ $base=$event.actions|ConvertTo-Json -Depth 6|ConvertFrom-Json
+ SaveJson $path $event
+ StartCheck $dir
+ [UI]::Resize(1198,780)
+ [UI]::Shot([UI]::main,"overlap")
+ [UI]::Click(-300,193)
+ [UI]::Resize(1198,1380)
+ [UI]::Shot([UI]::main,"overlap-full")
+ [UI]::Click(-300,193)
+ [UI]::Resize(1198,780)
+ CheckRows $base 'overlap toggle'
+ [UI]::Click(811,269)
+ [UI]::Click(-140,193)
+ CheckRows ($base[1..11]+@($base[0])+$base[12..($base.Length-1)]) 'move overlap'
+ [UI]::Click(811,235)
+ [UI]::Click(-366,193)
+ CheckRows ($base[1..11]+$base[1..11]+@($base[0])+$base[12..($base.Length-1)]) 'clone overlap'
+ [UI]::Click(-51,235)
+ CheckRows (@($base[0])+$base[12..($base.Length-1)]) 'remove overlap'
+ [UI]::Resize(1198,1020)
+ [UI]::Sweep()
+ CloseCheck
+ "Overlap toggle, move, clone, remove and sweep passed"
+ $event.actions=$tenK
  SaveJson $path $event
  StartCheck $dir
  [UI]::Resize(1198,780)
@@ -286,6 +328,100 @@ try {
    Copy-Item -LiteralPath $exePath -Destination (Join-Path $dir "MacroTool.exe")
  }
  $prefs=Join-Path $primary "settings.json"
+ if($MixedOnly){
+   Add-Type -AssemblyName System.Windows.Forms
+   $screens=[System.Windows.Forms.Screen]::AllScreens
+   foreach($s in $screens){"$($s.DeviceName) $($s.Bounds) $($s.WorkingArea) primary=$($s.Primary)"}
+   $other=$screens|Where-Object {!$_.Primary}|Select-Object -First 1
+   if(!$other){throw 'second display unavailable'}
+   $x=$other.WorkingArea.Left+64;$y=$other.WorkingArea.Top+20
+   Write-DemoLibrary $primary
+   $cfg=ReadJson $prefs
+   $cfg.ui.close="exit"
+   SaveJson $prefs $cfg
+   "file=$prefs"
+   foreach($size in @(@(1040,690),@(1136,734))){
+     StartCheck
+     [UI]::Resize(1040,690)
+     "A $([UI]::Geometry())"
+     [UI]::MoveOnly($x,$y)
+     "B before resize $([UI]::Geometry())"
+     [UI]::ResizeHere($size[0],$size[1])
+     "B resized $([UI]::Geometry())"
+     CloseCheck
+     foreach($i in 1..10){
+       $prior=(ReadJson $prefs).ui.geometry
+       StartCheck
+       $view=[UI]::Geometry()
+       if($i -eq 3){[UI]::Click(-151,20);[UI]::Button((Dialog),2)}
+       CloseCheck
+       "$i read=$prior view=$view saved=$((ReadJson $prefs).ui.geometry)"
+     }
+     StartCheck
+     [UI]::MoveOnly(15,15)
+     "return A $([UI]::Geometry())"
+     CloseCheck
+     StartCheck
+     "restart A $([UI]::Geometry())"
+     CloseCheck
+   }
+   return
+ }
+ if($GeometryOnly){
+   Write-DemoLibrary $primary
+   $cfg=ReadJson $prefs
+   $cfg.ui.close="exit"
+   SaveJson $prefs $cfg
+   "file=$prefs"
+   foreach($size in @(@(1040,690),@(1136,734))){
+     foreach($i in 0..10){
+       $prior=(ReadJson $prefs).ui.geometry
+       StartCheck
+       if(!$i){[UI]::Resize($size[0],$size[1])}
+       $view=[UI]::Geometry()
+       if($i -eq 2){Start-Sleep -Milliseconds 600}
+       if($i -eq 4){[UI]::Click(-151,20);[UI]::Button((Dialog),2)}
+       if($i -eq 6){[UI]::Click(-68,20)}
+       CloseCheck
+       "$i read=$prior view=$view saved=$((ReadJson $prefs).ui.geometry) startup=$ms"
+     }
+   }
+   StartCheck
+   [UI]::Resize(1040,690)
+   [UI]::Click(-68,20)
+   CloseCheck
+   "resize+minimize saved=$((ReadJson $prefs).ui.geometry)"
+   $cfg=ReadJson $prefs
+   $cfg.ui.geometry=@(-24000,-9000,1040,690)
+   SaveJson $prefs $cfg
+   StartCheck
+   "removed display $([UI]::Geometry())"
+   $proc.Refresh()
+   $cpu=$proc.TotalProcessorTime.TotalMilliseconds
+   Start-Sleep -Milliseconds 3000
+   $proc.Refresh()
+   "idle=$($proc.TotalProcessorTime.TotalMilliseconds-$cpu) ws=$($proc.WorkingSet64)"
+   CloseCheck
+   $path="$primary/config/macros/101.json"
+   $event=ReadJson $path
+   function Key($vk,$up=$false){
+     $t=if($up){'key_up'}else{'key_down'}
+     @{type=$t;vk=$vk;scan=0;extended=$false}
+   }
+   $event.actions=@(Key 162;@{type='wait';duration_us=23000};Key 160;Key 83;@{type='wait';duration_us=48000};Key 83 $true;Key 162 $true;Key 160 $true)*1250
+   SaveJson $path $event
+   StartCheck
+   [UI]::Resize(1198,780)
+   $measure=foreach($i in 1..6){
+     $null=[UI]::ToggleTime()
+     Start-Sleep -Milliseconds 90
+     [Math]::Round([UI]::ToggleTime(),2)
+     Start-Sleep -Milliseconds 90
+   }
+   "10k=$measure"
+   CloseCheck
+   return
+ }
  Test-Keyboard
  Test-Shots
  if ($ScreensOnly) { return }

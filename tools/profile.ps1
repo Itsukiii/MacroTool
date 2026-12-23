@@ -28,6 +28,7 @@ try {
      [UI]::main=[UI]::Wait("MacroTool.Main",4000)
      if([UI]::main -eq [IntPtr]::Zero){throw 'Missing main window'}
      [UI]::Shot([UI]::main,"layout-$dpi")
+     "WM_GETICON $dpi $([UI]::WindowIcons([UI]::main))"
      $null=[UI]::PostMessage([UI]::main,16,0,0)
      if(!$proc.WaitForExit(3000)){throw 'Exit failed'}
      "dpi=$dpi ms from initialization"
