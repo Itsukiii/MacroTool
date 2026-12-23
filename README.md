@@ -45,10 +45,10 @@ examples 是示例库。将其内容复制到一份独立的 EXE 旁试用，避
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ~~~
 
-默认使用 VS 2022 x64 Release。也可在已配置 MSVC 和 Ninja 的 x64 开发者终端加 -Ninja。加 -NoPublish 只编译并运行 CTest。构建前先退出发布目录中的程序，脚本只更新目标二进制和 ZIP，保留用户数据。
+默认使用 VS 2022 x64 Release。也可在已配置 MSVC 和 Ninja 的 x64 开发者终端加 -Ninja。加 -NoPublish 只编译并运行 CTest。构建前先退出发布目录中的程序，脚本更新目标二进制、许可文件和 ZIP，保留用户数据。
 
 - dist/MacroTool/MacroTool.exe 可独立运行。
-- dist/MacroTool-win-x64.zip 仅含上述 EXE。
+- dist/MacroTool-win-x64.zip 包含 EXE、LICENSE、NOTICE.txt 和第三方许可。请保留随附声明。[发布页](https://github.com/Itsukiii/MacroTool/releases)同时提供对应源码包 MacroTool-0.9.3-source.zip，解压后可按本节构建。
 - dist/diagnostics/pointer_probe.exe 是[现场指针诊断工具](docs/指针测量.md)。
 - native 下为应用源码和四组 CTest 测试，tests/v1 为兼容性样本。第三方 JSON 使用内置的 [nlohmann/json 3.12.0](third_party/nlohmann/LICENSE.MIT)。
 - 应用品牌只维护 assets/MacroTool.svg。更新 SVG 后执行 `powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/icons.ps1`，重新构建后执行 `powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify-icons.ps1`。已附生成的 ICO，正常编译直接使用。脚本按当前 SVG 的路径、圆角矩形和变换渲染，设计结构改变时应复核。
@@ -64,4 +64,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 第三方依赖及资源遵循各自的许可证，详见 [第三方资源与许可](third_party/README.md) 和 [nlohmann/json 许可证](third_party/nlohmann/LICENSE.MIT)。
 
-Copyright © 2026 Itsukiii
+Copyright (C) 2026 Itsukiii

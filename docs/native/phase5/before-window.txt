@@ -1,4 +1,4 @@
-﻿file=D:\Project\MKM\build\原生 验证 473da66e-ee9a-49c0-a5c1-07e3096c9668\主 实例\settings.json
+﻿file=settings.json
 0 read= view=144 15,15 1560x1035 1560x1035 saved=15 15 1040 690 startup=622.96
 1 read=15 15 1040 690 view=144 15,15 1560x1035 1560x1035 saved=15 15 1040 690 startup=343.32
 2 read=15 15 1040 690 view=144 15,15 1560x1035 1560x1035 saved=15 15 1040 690 startup=334.17

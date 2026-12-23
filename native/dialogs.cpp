@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Itsukiii
+// SPDX-License-Identifier: GPL-3.0-only
 #include "dialogs.h"
 #include "geometry.h"
 #include <windowsx.h>

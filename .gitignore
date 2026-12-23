@@ -1,5 +1,12 @@
 # CMake, MSVC and portable releases
 /.vs/
+/CMakeFiles/
+/CMakeCache.txt
+/Testing/
+/CTestTestfile.cmake
+/cmake_install.cmake
+/.ninja_*
+/build.ninja
 /out/
 /cmake-build-*/
 CMakeUserPresets.json

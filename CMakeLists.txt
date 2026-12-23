@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Itsukiii
+# SPDX-License-Identifier: GPL-3.0-only
 cmake_minimum_required(VERSION 3.24)
 project(MacroTool VERSION 0.9.3 LANGUAGES CXX RC)
 if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)

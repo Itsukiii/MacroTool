@@ -1,4 +1,4 @@
-﻿Test project D:/Project/MKM/build/x64
+﻿Test project build/x64
     Start 1: engine
 1/4 Test #1: engine ...........................   Passed    6.22 sec
     Start 2: store
