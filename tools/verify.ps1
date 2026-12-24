@@ -1,5 +1,5 @@
 ﻿# Run in a separate PowerShell process on an isolated Windows test desktop.
-param([string]$Exe="build/x64/MacroTool.exe",[switch]$SkipMetrics,[switch]$Record,[switch]$MixedOnly,[switch]$GeometryOnly,[switch]$ScreensOnly)
+param([string]$Exe="build/x64/MacroTool.exe",[switch]$SkipMetrics,[switch]$Record,[switch]$MixedOnly,[switch]$GeometryOnly,[switch]$ScreensOnly,[string]$UnpackedExe)
 $ErrorActionPreference="Stop"
 if(Get-Process -Name MacroTool -ErrorAction SilentlyContinue) { throw "MacroTool already running" }
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
@@ -218,7 +218,9 @@ function Test-Shots {
  [UI]::Shot([UI]::main,"events")
  [UI]::Click(-151,20)
  $d=Dialog
+ Require ([UI]::Read($d,99) -eq "隐私政策") "settings privacy link"
  [UI]::Shot($d,"settings")
+ [UI]::DialogShot($d,"settings-window")
  $focus=[UI]::FocusID($d)
  [UI]::Button($d,17)
  $popup=[UI]::Wait("MacroTool.Options",2000)
@@ -328,6 +330,37 @@ try {
    Copy-Item -LiteralPath $exePath -Destination (Join-Path $dir "MacroTool.exe")
  }
  $prefs=Join-Path $primary "settings.json"
+ if($UnpackedExe){
+   # Two ordinary processes. Unpacking does not confer MSIX identity.
+   $other=(Resolve-Path -LiteralPath $UnpackedExe).Path
+   Require ([Convert]::ToBase64String([IO.File]::ReadAllBytes($other)) -ceq [Convert]::ToBase64String([IO.File]::ReadAllBytes($exePath))) "different binaries"
+   foreach($first in "Portable","Unpacked"){
+     $pair=New-Item -ItemType Directory -Path (Join-Path $tmp.FullName $first)
+     $primary=(New-Item -ItemType Directory -Path "$pair/先启动").FullName
+     $second=(New-Item -ItemType Directory -Path "$pair/后启动").FullName
+     $a,$b=if($first -eq "Portable"){$exePath;$other}else{$other;$exePath}
+     Copy-Item -LiteralPath $a -Destination "$primary/MacroTool.exe"
+     Copy-Item -LiteralPath $b -Destination "$second/MacroTool.exe"
+     $sample=ReadJson (Resolve-Path examples/settings.json).Path
+     $sample.capture.keyboard=$false
+     $sample.ui | Add-Member -NotePropertyMembers @{close="exit";auto_record=$false;floating=$false} -Force
+     SaveJson "$primary/settings.json" $sample
+     StartCheck
+     [UI]::Resize(1198,780)
+     [UI]::Click(-68,20)
+     Activate
+     Require (Test-Path "$primary/config/library.json") "wrong portable root"
+     Post 0x312
+     Start-Sleep -Milliseconds 250
+     Require ([UI]::Title([UI]::main) -like "*录制中" -and [UI]::Find("#32770") -eq [IntPtr]::Zero) "mouse only notice"
+     Post 0x802A
+     Start-Sleep -Milliseconds 200
+     CloseCheck
+     Require (!(ReadJson "$primary/settings.json").keyboard_notice_v1) "mouse granted keyboard consent"
+     "$first first: activation, directory isolation, mouse-only start/stop passed (unpackaged)"
+   }
+   return
+ }
  if($MixedOnly){
    Add-Type -AssemblyName System.Windows.Forms
    $screens=[System.Windows.Forms.Screen]::AllScreens
@@ -569,6 +602,28 @@ try {
    $event=ReadJson $file.FullName
    $event.actions=@(@{type="wait";duration_us=60000000})
    SaveJson $file.FullName $event
+ }
+ if ($Record) {
+   SaveJson $prefs $p
+   $original=[IO.File]::ReadAllText("$primary/config/macros/101.json")
+   StartCheck
+   [UI]::Resize(1198,780)
+   Post 0x312 # Synthetic WM_HOTKEY, recording toggle
+   $notice=Dialog
+   Require ([UI]::Read($notice,99) -eq "隐私政策") "notice privacy link"
+   [UI]::Shot($notice,"privacy")
+   Require ([UI]::Title([UI]::main) -eq "MacroTool" -and !(ReadJson $prefs).keyboard_notice_v1) "recording before consent"
+   [UI]::Button($notice,7)
+   Require ([UI]::Title([UI]::main) -eq "MacroTool" -and !(ReadJson $prefs).keyboard_notice_v1) "cancel consent"
+   Require ($original -ceq [IO.File]::ReadAllText("$primary/config/macros/101.json")) "cancel modified event"
+   [UI]::Click(710,115)
+   [UI]::Button((Dialog),6)
+   Start-Sleep -Milliseconds 200
+   Require ([UI]::Title([UI]::main) -like "*录制中" -and (ReadJson $prefs).keyboard_notice_v1) "confirm consent"
+   [UI]::Click(710,115)
+   CloseCheck
+   $p | Add-Member -NotePropertyName keyboard_notice_v1 -NotePropertyValue $true
+   "Keyboard notice: cancel, confirm, persistence OK"
  }
  Test-StopBeforePrompt
  if ($Record) {

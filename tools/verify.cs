@@ -272,6 +272,25 @@ public static class UI {
             bmp.Save(folder+"\\"+name+".png",System.Drawing.Imaging.ImageFormat.Png);
         }
     }
+    public static void DialogShot(H dialog,string name){
+        Rect owner,popup; GetWindowRect(main,out owner);GetWindowRect(dialog,out popup);
+        using(var image=new Bitmap(owner.r-owner.l,owner.b-owner.t)){
+            using(var g=Graphics.FromImage(image)){
+                H dc=g.GetHdc();
+                try{if(!PrintWindow(main,dc,0))throw new Exception("owner");}
+                finally{g.ReleaseHdc(dc);}
+                using(var part=new Bitmap(popup.r-popup.l,popup.b-popup.t)){
+                    using(var p=Graphics.FromImage(part)){
+                        dc=p.GetHdc();
+                        try{if(!PrintWindow(dialog,dc,0))throw new Exception("dialog");}
+                        finally{p.ReleaseHdc(dc);}
+                    }
+                    g.DrawImageUnscaled(part,popup.l-owner.l,popup.t-owner.t);
+                }
+            }
+            image.Save(System.IO.Path.Combine(folder,name+".png"),System.Drawing.Imaging.ImageFormat.Png);
+        }
+    }
     public static void Compare(string name){
         // Preserve both captures at their original pixel dimensions, with no resizing.
         using(var a=new Bitmap(System.IO.Path.Combine(folder,"before",name+".png")))

@@ -64,6 +64,14 @@ public static class BrandIcons {
         png.Frames.Add(BitmapFrame.Create(img));
         using(var ms=new MemoryStream()){png.Save(ms);return ms.ToArray();}
     }
+    public static void Store(string svg,string dir){
+        var doc=new XmlDocument();doc.XmlResolver=null;doc.Load(svg);
+        Directory.CreateDirectory(dir);
+        foreach(int n in new[]{50,44,150}){
+            string name=n==50?"StoreLogo":"Square"+n+"x"+n+"Logo";
+            File.WriteAllBytes(Path.Combine(dir,name+".png"),Render(doc.DocumentElement,n));
+        }
+    }
     public static void Generate(string svg,string ico){
         var doc=new XmlDocument();
         doc.XmlResolver=null;doc.Load(svg);

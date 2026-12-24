@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Itsukiii
+# SPDX-License-Identifier: GPL-3.0-only
 param([switch]$Ninja,[switch]$NoPublish)
 $ErrorActionPreference="Stop"
 Set-Location -LiteralPath $PSScriptRoot
@@ -23,8 +25,15 @@ if (!$NoPublish) {
     Copy-Item -LiteralPath "$out/MacroTool.exe" -Destination dist/MacroTool/MacroTool.exe -Force
     Copy-Item -LiteralPath "$out/pointer_probe.exe" -Destination dist/diagnostics/pointer_probe.exe -Force
     $zip=Join-Path $PWD "dist/MacroTool-win-x64.zip"
-    Push-Location $out
-    try { Invoke-NativeBuildStep cmake @("-E","tar","cf",$zip,"--format=zip","--","MacroTool.exe") }
+    $notices=@("LICENSE","NOTICE.txt","third_party/nlohmann/LICENSE.MIT",
+        "third_party/nlohmann/Apache-2.0.txt","third_party/fluent/LICENSE","third_party/octicons/LICENSE")
+    foreach ($file in $notices) {
+        $target=Join-Path "dist/MacroTool" $file
+        New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+        Copy-Item -LiteralPath $file -Destination $target -Force
+    }
+    Push-Location dist/MacroTool
+    try { Invoke-NativeBuildStep cmake (@("-E","tar","cf",$zip,"--format=zip","--","MacroTool.exe")+$notices) }
     finally { Pop-Location }
     Write-Host "Ready: dist/MacroTool/MacroTool.exe"
 }

@@ -1,6 +1,6 @@
 ﻿\\.\DISPLAY1 {X=0,Y=0,Width=2880,Height=1800} {X=0,Y=0,Width=2880,Height=1728} primary=True
 \\.\DISPLAY2 {X=178,Y=-1080,Width=2560,Height=1080} {X=178,Y=-1080,Width=2560,Height=1032} primary=False
-file=D:\Project\MKM\build\原生 验证 ee021a17-7d8d-4277-89ae-490f143bcf4d\主 实例\settings.json
+file=settings.json
 A 144 15,15 1560x1035 1560x1035
 B before resize 96 242,-1060 1040x690 1040x690
 B resized 96 242,-1060 1040x690 1040x690

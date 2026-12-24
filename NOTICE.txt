@@ -1,0 +1,33 @@
+MacroTool 0.9.4
+Copyright (C) 2026 Itsukiii
+SPDX-License-Identifier: GPL-3.0-only
+
+MacroTool is free software. You may redistribute and/or modify it under
+the GNU General Public License as published by the Free Software
+Foundation, version 3 only. It is distributed WITHOUT ANY WARRANTY,
+including the implied warranties of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See LICENSE for the full terms.
+
+Privacy policy (Simplified Chinese): https://macrotool.itsuki.world/privacy-zh
+Privacy policy (English): https://macrotool.itsuki.world/privacy-en
+
+Complete corresponding source, including build scripts and resources:
+MacroTool-0.9.4-source.zip (see README.md for build instructions)
+https://github.com/Itsukiii/MacroTool/releases/tag/v0.9.4
+
+Third-party components retain their own copyright and license terms.
+
+nlohmann/json 3.12.0 - third_party/nlohmann/LICENSE.MIT
+Copyright (c) 2013-2025 Niels Lohmann
+Includes contributions from:
+Copyright (c) 2016-2021 Evan Nemerson <evan@nemerson.com>
+Copyright (c) 2008-2009 Björn Hoehrmann <bjoern@hoehrmann.de>
+Copyright (c) 2009 Florian Loitsch
+Includes code from Google Abseil, Copyright 2018 The Abseil Authors
+(Apache License 2.0, see third_party/nlohmann/Apache-2.0.txt).
+
+Microsoft Fluent UI System Icons - third_party/fluent/LICENSE
+Copyright (c) 2020 Microsoft Corporation
+
+Primer Octicons (GitHub mark) - third_party/octicons/LICENSE
+Copyright (c) 2026 GitHub Inc.

@@ -6,12 +6,13 @@ fs.mkdirSync(dir+'/native',{recursive:true});
 const put=(f,s)=>fs.writeFileSync(dir+'/'+f,s);
 const read=f=>fs.readFileSync(f,'utf8');
 const get=f=>(old?exec('git',['show','3f541d6:'+f],{encoding:'utf8'}):read(f)).replaceAll('\r\n','\n');
+for(const name of ['LICENSE','NOTICE.txt'])put(name,read(name));
 fs.mkdirSync(dir+'/assets',{recursive:true});
 for(const name of ['MacroTool.ico','itsuki-dark.png',...(old?['MacroTool.png']:[])])
  put('assets/'+name,old?exec('git',['show','3f541d6:assets/'+name]):fs.readFileSync('assets/'+name));
 put('CMakeLists.txt',get('CMakeLists.txt').split('include(CTest)')[0].replace('native third_party','native ../../third_party'));
 for(const f of fs.readdirSync('native')){
- if(f.endsWith('_test.cpp')||old&&f==='geometry.h')continue;
+ if(f.endsWith('_test.cpp')||old&&['geometry.h','data_root.cpp','data_root.h'].includes(f))continue;
  let s=get('native/'+f);
  if(f==='app.rc.in')s=s.replaceAll('@CMAKE_SOURCE_DIR@/third_party/','@CMAKE_SOURCE_DIR@/../../third_party/');
  if(f==='main.cpp')s=s.replace('struct App:Canvas','void benchAim(std::ofstream&);static double ms5(){return chrono::duration<double,milli>(Clock::now().time_since_epoch()).count();}static double zero5;static vector<pair<double,float>> frames5;\nstruct App:Canvas').replace('if(!painted){','if(zero5)frames5.emplace_back(ms5()-zero5,'+(old?'group?f:1-f':'slidePosition')+');if(!painted){')

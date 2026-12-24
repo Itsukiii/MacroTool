@@ -10,6 +10,7 @@ struct Store {
     J lib, settings;
     std::wstring warnings;
 
+    std::filesystem::path root() const { return prefs.path.parent_path(); }
     void load(std::filesystem::path root);
     void saveLibrary(J data);
     void saveSettings(J data);

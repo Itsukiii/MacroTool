@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Itsukiii
+// SPDX-License-Identifier: GPL-3.0-only
 // Standalone, opt-in diagnostic. Never store samples or install input hooks.
 #include <windows.h>
 #include <mmsystem.h>

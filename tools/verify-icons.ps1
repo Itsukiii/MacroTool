@@ -29,7 +29,7 @@ $draw.Clear([Drawing.Color]::FromArgb(30,31,33))
 $label=[Drawing.Font]::new('Segoe UI',10)
 $heading=[Drawing.Font]::new('Segoe UI',17,[Drawing.FontStyle]::Bold)
 $ink=[Drawing.Brushes]::White
-$draw.DrawString('MacroTool   /   0.9.3',$heading,$ink,32,24)
+$draw.DrawString('MacroTool   /   0.9.4',$heading,$ink,32,24)
 $draw.DrawString('EXE    +    RT_ICON    /    32-bit RGBA    /    1:1 pixels',$label,[Drawing.Brushes]::LightGray,34,72)
 $seen=@()
 try{

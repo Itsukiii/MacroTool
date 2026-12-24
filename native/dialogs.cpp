@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Itsukiii
+// SPDX-License-Identifier: GPL-3.0-only
 #include "dialogs.h"
 #include "geometry.h"
 #include <windowsx.h>
@@ -518,7 +520,12 @@ namespace {
 constexpr COLORREF BG=RGB(41,42,45), FIELD=RGB(53,54,57);
 enum Control {Main=10, Clear1, Play, Clear2, Floating, AutoRecord, AutoPlay, Behavior, Folder, Github,
               Tray, ExitApp, Remember, InputX, InputY, SelectPoint, Mouse, Physical, Wheel, Delta, Delay, Hold, Gap,
-              Search, Choices, Unit, Extra=100};
+              Search, Choices, Unit, Privacy=99, Extra=100};
+void openPrivacy(HWND owner){
+    constexpr auto url=L"https://macrotool.itsuki.world/privacy-zh";
+    if(INT_PTR(ShellExecuteW(owner,L"open",url,nullptr,nullptr,SW_SHOWNORMAL))<=32)
+        alert(owner,wstring(L"无法打开浏览器，请访问：\n")+url);
+}
 wstring text(HWND wnd){
     wstring value(GetWindowTextLengthW(wnd)+1,L'\0');
     value.resize(GetWindowTextW(wnd,value.data(),int(value.size())));
@@ -1125,15 +1132,14 @@ struct PrefForm final:Form{
         label(L"关闭方式",20,244,120);
         const wchar_t* opts[]={L"每次询问",L"最小化至托盘",L"直接退出"};
         combo(Behavior,144,244,334,opts,3,ui["close"]=="tray"?1:ui["close"]=="exit"?2:0);
-        wstring path(32768,0);path.resize(GetModuleFileNameW(nullptr,path.data(),DWORD(path.size())));
-        root=path.substr(0,path.rfind(L'\\')+1);
         label(L"数据位置",20,294,112);
-        label(L"程序目录\\config\\library.json",144,286,193,-1,Subtle,22);
-        label(L"程序目录\\settings.json",144,308,193,-1,Subtle,22);
-        button(Folder,L"打开配置目录",346,294,132);
+        label(L"config\\library.json",144,286,193,-1,Subtle,22);
+        label(L"settings.json",144,308,193,-1,Subtle,22);
+        button(Folder,L"打开数据目录",346,294,132);
         label(L"MacroTool",80,354,104,-1,Heading,26);
-        label(MT_VERSION,190,355,120,-1,Subtle,26);
+        label(MT_VERSION,190,355,68,-1,Subtle,26);
         label(L"Itsuki",80,380,215,-1,Subtle,24);
+        button(Privacy,L"隐私政策",264,363,96,34);
         HWND link=button(Github,L"GitHub",370,363,108,34);
         HWND tip=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP,
             0,0,0,0,h,nullptr,GetModuleHandleW(nullptr),nullptr);
@@ -1162,8 +1168,9 @@ struct PrefForm final:Form{
         if(code!=BN_CLICKED)return;
         if(id==Main||id==Play)listen(id,true);
         if(id==Clear1||id==Clear2){hot(id-1)=J::array();refresh(id-1);}
+        if(id==Privacy){openPrivacy(h);return;}
         if(id==Github||id==Folder){
-            if(INT_PTR(ShellExecuteW(h,L"open",id==Github?url:(root+L"config").c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)
+            if(INT_PTR(ShellExecuteW(h,L"open",id==Github?url:root.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)
                 alert(h,L"无法打开，请检查文件夹或默认浏览器。");
         }
         if(id!=IDOK)return;
@@ -1198,6 +1205,7 @@ struct CloseForm final:Form{
     }
 };
 struct ConfirmForm final:Form{
+    bool keyboardNotice=false;
     wstring message;
     UINT type=0;
     void init()override{
@@ -1205,7 +1213,7 @@ struct ConfirmForm final:Form{
         focusDefault=true;
         int mode=type&MB_TYPEMASK;
         bool save=mode==MB_YESNOCANCEL;
-        auto title=save?L"保存当前修改？":mode==MB_OK?L"需要注意":L"确认操作";
+        auto title=keyboardNotice?L"键盘录制与隐私":save?L"保存当前修改？":mode==MB_OK?L"需要注意":L"确认操作";
         if(save)message=L"放弃后，未保存的修改将无法恢复。";
         label(title,20,12,width-40,-1,Heading);
         wstring lines;
@@ -1222,6 +1230,7 @@ struct ConfirmForm final:Form{
         if(rows<9)ShowScrollBar(box,SB_VERT,FALSE);
         footerY=52+ht+16;height=footerY+64;
         int y=footerY+16;
+        if(keyboardNotice)button(Privacy,L"隐私政策",20,y,100);
         if(mode==MB_OK){
             button(IDOK,L"知道了",width-112,y,92);
             defaultButton=IDOK;
@@ -1233,10 +1242,18 @@ struct ConfirmForm final:Form{
         }
     }
     void command(int id,int code)override{
+        if(code==BN_CLICKED && id==Privacy){openPrivacy(h);return;}
         if(code==BN_CLICKED && (id==IDYES||id==IDNO||id==IDOK))EndDialog(h,id);
     }
 };
 } // namespace
+
+bool confirmKeyboardRecording(HWND owner){
+    ConfirmForm f;f.keyboardNotice=true;f.type=MB_YESNO;
+    f.message=L"录制开始后，即使切换到其他应用，也会记录按键。保存的操作以明文存放在本机，可能还原输入内容。\n\n"
+              L"输入密码、验证码或支付信息前请停止录制。选择“继续”后，此数据目录将记住你的确认。";
+    return f.run(owner,L"MacroTool")==IDYES;
+}
 
 int confirm(HWND owner,const wstring& message,UINT type){
     ConfirmForm f;f.message=message;f.type=type;
@@ -1279,8 +1296,8 @@ J editStep(HWND owner,const J& step,const J& events){
     f.step=step; f.events=&events; f.pause=step.at("type")=="pause";
     return f.run(owner,f.pause?L"暂停":L"选择事件")?f.result:J(nullptr);
 }
-bool preferences(HWND owner,J& settings,std::function<wstring(const J&)> apply){
-    PrefForm f;f.data=settings;f.apply=std::move(apply);
+bool preferences(HWND owner, const std::wstring& directory,J& settings,std::function<wstring(const J&)> apply){
+    PrefForm f;f.root=directory;f.data=settings;f.apply=std::move(apply);
     return f.run(owner,L"设置")!=0;
 }
 int askClose(HWND owner,bool& remember){

@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Itsukiii
+// SPDX-License-Identifier: GPL-3.0-only
 #include "store.h"
 #include <objbase.h>
 #include <algorithm>
@@ -474,4 +476,3 @@ void Store::saveLibrary(J data) {
     }
     lib=std::move(data);
 }
-

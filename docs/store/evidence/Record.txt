@@ -1,0 +1,52 @@
+Keyboard toggle, shared modifier, clone, delete and move passed
+stop 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322
+outside 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322
+scroll 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322
+leave 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322 262322
+Overlap toggle, move, clone, remove and sweep passed
+10k rows, full to simplified command (ms): 48.99 39.51 61.68 29.52 20.25 34.16
+DPI 144
+dialog focus before options=10 after Esc=17
+Keyboard focus, Enter and Space OK
+Desktop=CodexSandboxDesktop minAnimate=1 dwm=1
+Basic style=0x14CF0000 exstyle=0x00000100 transitionsDisabled=NA (hr=80070057)
+App style=0x16CE0000 exstyle=0x00040100 transitionsDisabled=NA (hr=80070057)
+SC_MINIMIZE and SC_RESTORE passed
+fresh launch and remembered exit OK
+pin x20 and hit tests OK
+3s idle CPU ms=0, WS=48545792
+before opening settings GDI=45 USER=28
+after 4 settings dialogs GDI=45 USER=29
+after 8 settings dialogs GDI=45 USER=29
+after 12 settings dialogs GDI=45 USER=29
+cross-directory activation OK
+keys=False, ms=326.61, workingSetMiB=42.04, privateMiB=18.5
+keys=False, ms=331.19, workingSetMiB=42.03, privateMiB=18.89
+keys=False, ms=270.73, workingSetMiB=42.31, privateMiB=21.42
+keys=False, ms=279.49, workingSetMiB=42.09, privateMiB=19.82
+keys=False, ms=269.27, workingSetMiB=42.46, privateMiB=21.67
+keys=False, ms=283.15, workingSetMiB=41.63, privateMiB=17.23
+keys=True, ms=273.98, workingSetMiB=42.17, privateMiB=20.42
+keys=True, ms=287.63, workingSetMiB=42.07, privateMiB=19.38
+keys=True, ms=321.57, workingSetMiB=42.06, privateMiB=18.88
+keys=True, ms=311.15, workingSetMiB=42.14, privateMiB=18.72
+keys=True, ms=262.88, workingSetMiB=41.71, privateMiB=17.46
+keys=True, ms=312.72, workingSetMiB=41.73, privateMiB=19.16
+point preview, pick and cancellation OK
+event and group editing OK
+Keyboard notice: cancel, confirm, persistence OK
+stop before prompt, cancel and exit 执行中 OK
+stop before prompt, cancel and exit 倒计时 OK
+stop before prompt, cancel and exit 录制中 OK
+4 recording sessions, re-record and append OK
+ar=False ap=False 执行中 OK
+ar=False ap=False 录制中 OK
+ar=False ap=True 执行中 OK
+ar=False ap=True 录制中 OK
+ar=True ap=False 执行中 OK
+ar=True ap=False 录制中 OK
+ar=True ap=True 执行中 OK
+ar=True ap=True 录制中 OK
+group manual minimize, exit during playback OK
+concurrent launch OK
+tray unavailable, dialog MacroTool

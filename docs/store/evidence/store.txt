@@ -1,0 +1,97 @@
+-- Configuring done (0.1s)
+-- Generating done (0.0s)
+-- Build files have been written to: <workspace>/build/x64
+[1/10] Building RC object CMakeFiles\MacroTool.dir\app.rc.res
+[2/10] Building CXX object CMakeFiles\MacroTool.dir\native\dialogs.cpp.obj
+cl : Command line warning D9025 : overriding '/O2' with '/O1'
+[3/10] Building CXX object CMakeFiles\MacroTool.dir\native\main.cpp.obj
+cl : Command line warning D9025 : overriding '/O2' with '/O1'
+[4/10] Building CXX object CMakeFiles\engine_test.dir\native\engine.cpp.obj
+cl : Command line warning D9025 : overriding '/DNDEBUG' with '/UNDEBUG'
+cl : Command line warning D9025 : overriding '/O2' with '/Od'
+[5/10] Building CXX object CMakeFiles\engine_test.dir\native\dialogs.cpp.obj
+cl : Command line warning D9025 : overriding '/DNDEBUG' with '/UNDEBUG'
+cl : Command line warning D9025 : overriding '/O2' with '/Od'
+[6/10] Linking CXX executable engine_test.exe
+[7/10] Building CXX object CMakeFiles\dialogs_test.dir\native\dialogs_test.cpp.obj
+cl : Command line warning D9025 : overriding '/DNDEBUG' with '/UNDEBUG'
+cl : Command line warning D9025 : overriding '/O2' with '/Od'
+[8/10] Building CXX object CMakeFiles\dialogs_test.dir\native\dialogs.cpp.obj
+cl : Command line warning D9025 : overriding '/DNDEBUG' with '/UNDEBUG'
+cl : Command line warning D9025 : overriding '/O2' with '/Od'
+[9/10] Linking CXX executable dialogs_test.exe
+[10/10] Linking CXX executable MacroTool.exe
+Test project <workspace>/build/x64
+    Start 1: engine
+1/4 Test #1: engine ...........................   Passed    6.30 sec
+    Start 2: store
+2/4 Test #2: store ............................   Passed    0.38 sec
+    Start 3: dialogs
+3/4 Test #3: dialogs ..........................   Passed    0.17 sec
+    Start 4: geometry
+4/4 Test #4: geometry .........................   Passed    0.02 sec
+100% tests passed out of 4
+Total Test time (real) =   6.88 sec
+Ready: dist/MacroTool/MacroTool.exe
+Microsoft (R) MakeAppx Tool
+Version 10.0.26100.9457
+Copyright (C) Microsoft. All rights reserved.
+The path (/p) parameter is: "\\?\<workspace>\build\store-<id>\MacroTool_1.0.4.0_x64.msix"
+The content directory (/d) parameter is: "\\?\<workspace>\build\store-<id>\stage"
+Enumerating files from directory "\\?\<workspace>\build\store-<id>\stage"
+Packing 11 file(s) in "\\?\<workspace>\build\store-<id>\stage" (content directory) to "\\?\<workspace>\build\store-<id>\MacroTool_1.0.4.0_x64.msix" (output file name).
+Memory limit defaulting to 8305104896 bytes.
+Using "\\?\<workspace>\build\store-<id>\stage\AppxManifest.xml" as the manifest for the package.
+Processing "\\?\<workspace>\build\store-<id>\stage\third_party\nlohmann\LICENSE.MIT" as a payload file.  Its path in the package will be "third_party\nlohmann\LICENSE.MIT".
+Processing "\\?\<workspace>\build\store-<id>\stage\third_party\octicons\LICENSE" as a payload file.  Its path in the package will be "third_party\octicons\LICENSE".
+Processing "\\?\<workspace>\build\store-<id>\stage\third_party\fluent\LICENSE" as a payload file.  Its path in the package will be "third_party\fluent\LICENSE".
+Processing "\\?\<workspace>\build\store-<id>\stage\LICENSE" as a payload file.  Its path in the package will be "LICENSE".
+Processing "\\?\<workspace>\build\store-<id>\stage\third_party\nlohmann\Apache-2.0.txt" as a payload file.  Its path in the package will be "third_party\nlohmann\Apache-2.0.txt".
+Processing "\\?\<workspace>\build\store-<id>\stage\NOTICE.txt" as a payload file.  Its path in the package will be "NOTICE.txt".
+Processing "\\?\<workspace>\build\store-<id>\stage\MacroTool.exe" as a payload file.  Its path in the package will be "MacroTool.exe".
+Processing "\\?\<workspace>\build\store-<id>\stage\Assets\StoreLogo.png" as a payload file.  Its path in the package will be "Assets\StoreLogo.png".
+Processing "\\?\<workspace>\build\store-<id>\stage\Assets\Square44x44Logo.png" as a payload file.  Its path in the package will be "Assets\Square44x44Logo.png".
+Processing "\\?\<workspace>\build\store-<id>\stage\Assets\Square150x150Logo.png" as a payload file.  Its path in the package will be "Assets\Square150x150Logo.png".
+Package creation succeeded.
+Microsoft (R) MakeAppx Tool
+Version 10.0.26100.9457
+Copyright (C) Microsoft. All rights reserved.
+The path (/p) parameter is: "\\?\<workspace>\build\store-<id>\MacroTool_1.0.4.0_x64.msix"
+The output directory (/d) parameter is: "\\?\<workspace>\build\store-<id>\check"
+Unpacking "\\?\<workspace>\build\store-<id>\MacroTool_1.0.4.0_x64.msix" (package name) to "\\?\<workspace>\build\store-<id>\check" (output directory).
+Extracting file AppxManifest.xml to \\?\<workspace>\build\store-<id>\check\AppxManifest.xml
+Extracting file AppxBlockMap.xml to \\?\<workspace>\build\store-<id>\check\AppxBlockMap.xml
+Extracting file Assets\Square150x150Logo.png to \\?\<workspace>\build\store-<id>\check\Assets\Square150x150Logo.png
+Extracting file Assets\Square44x44Logo.png to \\?\<workspace>\build\store-<id>\check\Assets\Square44x44Logo.png
+Extracting file Assets\StoreLogo.png to \\?\<workspace>\build\store-<id>\check\Assets\StoreLogo.png
+Extracting file LICENSE to \\?\<workspace>\build\store-<id>\check\LICENSE
+Extracting file MacroTool.exe to \\?\<workspace>\build\store-<id>\check\MacroTool.exe
+Extracting file NOTICE.txt to \\?\<workspace>\build\store-<id>\check\NOTICE.txt
+Extracting file third_party\fluent\LICENSE to \\?\<workspace>\build\store-<id>\check\third_party\fluent\LICENSE
+Extracting file third_party\nlohmann\Apache-2.0.txt to \\?\<workspace>\build\store-<id>\check\third_party\nlohmann\Apache-2.0.txt
+Extracting file third_party\nlohmann\LICENSE.MIT to \\?\<workspace>\build\store-<id>\check\third_party\nlohmann\LICENSE.MIT
+Extracting file third_party\octicons\LICENSE to \\?\<workspace>\build\store-<id>\check\third_party\octicons\LICENSE
+Package extraction succeeded.
+Assets/StoreLogo.png 50 px white=1792 dark=262
+Assets/Square150x150Logo.png 150 px white=18020 dark=2747
+Assets/Square44x44Logo.png 44 px white=1386 dark=199
+Application 0.9.4 / Store 1.0.4.0 x64
+ItsukiUesugi.MacroTool
+CN=36E14AFA-A741-4A37-933A-C17E5789CDCA
+Itsuki Uesugi
+EXE SHA256 e114c259f964ed3f8cee0d587beff68491e99a3fa4c941f1b54f8ba413bf71d4
+MSIX SHA256 16d45a582a9375d7ed20c2181d4ea53921246d685cc1042257a961121a0dd2c3
+third_party/nlohmann/LICENSE.MIT
+third_party/octicons/LICENSE
+third_party/fluent/LICENSE
+LICENSE
+third_party/nlohmann/Apache-2.0.txt
+NOTICE.txt
+MacroTool.exe
+Assets/StoreLogo.png
+Assets/Square44x44Logo.png
+Assets/Square150x150Logo.png
+AppxManifest.xml
+AppxBlockMap.xml
+[Content_Types].xml
+Validated dist/MacroTool_1.0.4.0_x64.msix. Unsigned. Evidence: <workspace>\build\store-<id>

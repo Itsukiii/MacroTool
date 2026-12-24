@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Itsukiii
+// SPDX-License-Identifier: GPL-3.0-only
 #include "engine.h"
 #ifdef ENGINE_TEST
 #include "dialogs.h"

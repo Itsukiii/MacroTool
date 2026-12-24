@@ -1,0 +1,17 @@
+RT_ICON 1 size=16 bytes=558 cornerAlphaMax=4 exact=True
+RT_ICON 2 size=20 bytes=726 cornerAlphaMax=0 exact=True
+RT_ICON 3 size=24 bytes=908 cornerAlphaMax=0 exact=True
+RT_ICON 4 size=25 bytes=957 cornerAlphaMax=0 exact=True
+RT_ICON 5 size=28 bytes=1095 cornerAlphaMax=0 exact=True
+RT_ICON 6 size=31 bytes=1285 cornerAlphaMax=0 exact=True
+RT_ICON 7 size=32 bytes=1316 cornerAlphaMax=0 exact=True
+RT_ICON 8 size=38 bytes=1627 cornerAlphaMax=0 exact=True
+RT_ICON 9 size=40 bytes=1714 cornerAlphaMax=0 exact=True
+RT_ICON 10 size=44 bytes=1865 cornerAlphaMax=0 exact=True
+RT_ICON 11 size=48 bytes=2139 cornerAlphaMax=0 exact=True
+RT_ICON 12 size=50 bytes=2253 cornerAlphaMax=0 exact=True
+RT_ICON 13 size=56 bytes=2522 cornerAlphaMax=0 exact=True
+RT_ICON 14 size=64 bytes=2757 cornerAlphaMax=0 exact=True
+RT_ICON 15 size=96 bytes=4069 cornerAlphaMax=0 exact=True
+RT_ICON 16 size=128 bytes=5328 cornerAlphaMax=0 exact=True
+RT_ICON 17 size=256 bytes=10565 cornerAlphaMax=0 exact=True

@@ -1,5 +1,12 @@
 # CMake, MSVC and portable releases
 /.vs/
+/CMakeFiles/
+/CMakeCache.txt
+/Testing/
+/CTestTestfile.cmake
+/cmake_install.cmake
+/.ninja_*
+/build.ninja
 /out/
 /cmake-build-*/
 CMakeUserPresets.json
@@ -11,6 +18,20 @@ CMakeUserPresets.json
 /dist/
 *.exe
 *.zip
+*.msix
+*.msixbundle
+*.pfx
+*.p12
+*.cer
+*.pvk
+*.key
+*.p7b
+*.msixupload
+*.appx
+*.appxbundle
+*.nupkg
+# Local task briefs are not distribution documents.
+/docs/MacroTool_Phase*_*.md
 
 # Private runtime data. Keep examples/ and tests/v1/ versioned.
 /config/

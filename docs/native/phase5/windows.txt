@@ -8,7 +8,7 @@ Overlap toggle, move, clone, remove and sweep passed
 DPI 144
 dialog focus before options=10 after Esc=17
 Keyboard focus, Enter and Space OK
-Desktop=CodexSandboxDesktop-57f2bb1c04a602ffdd5e03f86be56b14 minAnimate=1 dwm=1
+Desktop=CodexSandboxDesktop minAnimate=1 dwm=1
 Basic style=0x14CF0000 exstyle=0x00000100 transitionsDisabled=NA (hr=80070057)
 App style=0x16CE0000 exstyle=0x00040100 transitionsDisabled=NA (hr=80070057)
 SC_MINIMIZE and SC_RESTORE passed

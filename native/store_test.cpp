@@ -1,5 +1,6 @@
 // Run against private copies of the historical fixtures, never production data.
 #include "store.h"
+#include "data_root.h"
 #include <fstream>
 #include <iostream>
 #include <source_location>
@@ -205,6 +206,16 @@ int main() {
     auto root=fs::temp_directory_path()/(L"MacroTool store 测试 "+std::to_wstring(GetCurrentProcessId()));
     if (!fs::create_directory(root)) return 2;
     try {
+        VERIFY(!DataRoot::packaged(APPMODEL_ERROR_NO_PACKAGE,0));
+        VERIFY(DataRoot::packaged(ERROR_INSUFFICIENT_BUFFER,42));
+        rejects([]{DataRoot::packaged(ERROR_ACCESS_DENIED,0);});
+        rejects([]{DataRoot::packaged(ERROR_INSUFFICIENT_BUFFER,0);});
+        Store local,portable;
+        local.load(root/"LocalState");portable.load(root/"Portable");
+        VERIFY(local.root()==root/"LocalState" && portable.root()==root/"Portable");
+        auto confirmed=local.settings;confirmed["keyboard_notice_v1"]=true;
+        local.saveSettings(confirmed);local.load(local.root());
+        VERIFY(local.settings.at("keyboard_notice_v1")==true && !portable.settings.contains("keyboard_notice_v1"));
         test(root,src);
         fs::remove_all(root);
         std::cout<<"Store: V1/V2, discovery, IDs, extensions, backup, external change protection passed\n";

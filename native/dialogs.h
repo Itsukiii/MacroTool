@@ -17,6 +17,7 @@ J editAction(HWND owner, const J& rows, Span span);
 J editStep(HWND owner, const J& step, const J& events);
 void preview(int x,int y);
 void clearPreview();
-bool preferences(HWND owner, J& settings, std::function<std::wstring(const J&)> apply);
+bool preferences(HWND owner, const std::wstring& directory, J& settings, std::function<std::wstring(const J&)> apply);
 int askClose(HWND owner, bool& remember);
+bool confirmKeyboardRecording(HWND owner);
 int confirm(HWND owner,const std::wstring& text,UINT type);

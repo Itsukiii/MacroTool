@@ -1,8 +1,14 @@
+// Copyright (C) 2026 Itsukiii
+// SPDX-License-Identifier: GPL-3.0-only
 #include "popup.h"
 #include <dwmapi.h>
 #include "engine.h"
 #include "dialogs.h"
 #include "store.h"
+#include "data_root.h"
+#include <roapi.h>
+#include <shobjidl.h>
+#include <wrl/client.h>
 #include "geometry.h"
 #include <windowsx.h>
 #include <commctrl.h>
@@ -440,7 +446,7 @@ struct App:Canvas {
         case Events:case Groups:if(group!=(cmd==Groups)&&protect()){slideFrom=slidePosition;switchPage(cmd==Groups);slideStart=motion();}break;
         case Settings:{
             Modal m(*this);
-            preferences(h,store.settings,[&](const J& data)->wstring{
+            preferences(h,store.root().wstring(),store.settings,[&](const J& data)->wstring{
                 auto e=engine.bind(data.at("hotkeys"));if(!e.empty())return e;
                 try{store.saveSettings(data);}catch(exception& ex){engine.bind(store.settings["hotkeys"]);return wide(ex.what());}
                 return {};
@@ -510,8 +516,17 @@ struct App:Canvas {
     }
 
 
+    Microsoft::WRL::ComPtr<ITaskbarList3> recordingIndicator;
     void trayText(){
         auto title=state==Recording?L"MacroTool · 录制中":state==Playing?L"MacroTool · 执行中":L"MacroTool";
+        if(state==Recording&&!bar){
+            if(SUCCEEDED(CoCreateInstance(CLSID_TaskbarList,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&recordingIndicator))) && SUCCEEDED(recordingIndicator->HrInit())){
+                recordingIndicator->SetProgressValue(h,1,1);
+                recordingIndicator->SetProgressState(h,TBPF_ERROR);
+            }
+        }else if(recordingIndicator){
+            recordingIndicator->SetProgressState(h,TBPF_NOPROGRESS);recordingIndicator.Reset();
+        }
         SetWindowTextW(h,title);lstrcpynW(ni.szTip,title,128);
         if(inTray)Shell_NotifyIconW(NIM_MODIFY,&ni);
     }
@@ -635,6 +650,15 @@ struct App:Canvas {
         autoMin=false;
     }
     void record(int cmd){
+        auto& cfg=store.settings;
+        if(cfg["capture"]["keyboard"]==true && (!cfg.contains("keyboard_notice_v1") || cfg.at("keyboard_notice_v1")!=true)){
+            if(inTray||IsIconic(h))restore();
+            Modal notice(*this);
+            if(!confirmKeyboardRecording(h))return;
+            auto prefs=store.settings;
+            prefs["keyboard_notice_v1"]=true;
+            store.saveSettings(move(prefs));
+        }
         if(group){if(!protect())return;switchPage(false);}
         if(cmd==Record&&!protect())return;
         if(cmd==Redo&&ask(L"重新录制将覆盖当前动作。继续吗？")!=IDYES)return;
@@ -642,6 +666,7 @@ struct App:Canvas {
         if(cmd==Redo)oldDraft=draft;
         status=L"录制准备中";
         try{
+            if(inTray&&!ui()["floating"].get<bool>())restore();
             showBar(false);
             engine.record(store.settings["capture"]);
         }catch(...){finish();throw;}
@@ -1081,7 +1106,7 @@ struct App:Canvas {
         if(FAILED(rt->EndDraw())){reset();refresh();}
         if(!painted){painted=true;mark("paint");
 #ifdef MEASURE
-            ofstream f("startup.txt");for(auto& [k,t]:marks)f<<k<<" "<<t<<"\n";
+            ofstream f(store.root()/L"startup.txt");for(auto& [k,t]:marks)f<<k<<" "<<t<<"\n";
 #endif
         }
     }
@@ -1311,7 +1336,8 @@ struct App:Canvas {
         case TrayMsg:
             if(l==WM_LBUTTONDBLCLK)restore();
             if(l==WM_RBUTTONUP){
-                int c=menu({L"显示主窗口",L"退出程序"});
+                int c=state==Recording?menu({L"显示主窗口",L"退出程序",L"停止录制"}):menu({L"显示主窗口",L"退出程序"});
+                if(c==3)stop();
                 if(c==1)restore();if(c==2)close(true);
             }return 0;
         case WM_CLOSE:close(false);return 0;
@@ -1329,8 +1355,7 @@ struct App:Canvas {
         return DefWindowProcW(h,m,w,l);
     }
     int runApp(Instance& instance){
-        wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
-        store.load(filesystem::path(path).parent_path());mark("load");
+        store.load(DataRoot::current());mark("load");
         auto& pref=ui();
         if(pref["library_id"]!=store.lib["library_id"]){
             pref["library_id"]=store.lib["library_id"];pref["events"]=pref["chains"]=nullptr;
@@ -1399,7 +1424,7 @@ struct App:Canvas {
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     int code=0;
-    CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+    if(FAILED(RoInitialize(RO_INIT_SINGLETHREADED))){MessageBoxW(nullptr,L"无法初始化 Windows 运行时",L"MacroTool",MB_ICONERROR);return 1;}
     try{
         Instance instance;
         if(instance.first()){
@@ -1407,5 +1432,5 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
             App app;code=app.runApp(instance);
         }
     }catch(exception& e){MessageBoxW(nullptr,wide(e.what()).c_str(),L"MacroTool",MB_ICONERROR);code=1;}
-    CoUninitialize();return code;
+    RoUninitialize();return code;
 }
