@@ -3,7 +3,9 @@
 ![Release](https://img.shields.io/badge/release-v0.9.4-blue)
 [![License](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE)
 
-Windows 10 / 11 x64 键鼠录制与回放工具。C++20、Win32、Direct2D、DirectWrite，GitHub 便携版可单文件运行，另提供 Microsoft Store 候选包。
+一款键盘鼠标宏录制与自动重复回放工具。便携单文件运行，另提供 Microsoft Store 候选包。
+
+基于C++20、Win32、Direct2D、DirectWrite，运行于Windows 10 / 11 x64。
 
 ![事件列表](docs/store/screenshots/events.png)
 
@@ -25,9 +27,8 @@ Windows 10 / 11 x64 键鼠录制与回放工具。C++20、Win32、Direct2D、Dir
 - 首次启用键盘录制时，可在提示中打开[中文隐私政策](https://macrotool.itsuki.world/privacy-zh)，也可以通过「设置 → 隐私政策」查看。点击「继续」才会确认。取消不会替换原事件。确认后该设置随数据目录保存。录制可跨应用，明文文件可能还原输入。关闭悬浮窗时请留意窗口标题与任务栏录制提示，可恢复窗口后停止，或使用录制热键、托盘菜单。
 
 - 应用图标来自 [MacroTool.svg](assets/MacroTool.svg)。标题栏、Windows 大小图标及托盘共用同一组多尺寸资源。[查看从 EXE 提取的图标](docs/native/icons.png)。
-- 退出时记住正常窗口的逻辑大小和物理位置。移动到另一块缩放不同的显示器后，窗口按目标 DPI 恢复。旧位置不可用时，会将窗口移回可用工作区。
-- 取点时橙圈、中心点和暗层一起绘制。以左键按下位置为准，右键或 Esc 取消。行内定位只预览约一秒。
-- 停止录制时，为本轮保留且尚未松开的键或鼠标按钮补记抬起。按住 Ctrl 依次执行 C 和停止热键时，不必先松开 Ctrl。追加录制不会改写原有动作。若出现配对提示，请切换完整视图核对。
+- 取点时以左键按下位置为准，右键或 Esc 取消。
+- 停止录制时，为本轮保留且尚未松开的键或鼠标按钮补记抬起。追加录制不会改写原有动作。若出现配对提示，请切换完整视图核对。
 
 ## 键盘简化视图
 
@@ -58,7 +59,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 默认使用 VS 2022 x64 Release。也可在已配置 MSVC 和 Ninja 的 x64 开发者终端加 -Ninja。加 -NoPublish 只编译并运行 CTest。构建前先退出发布目录中的程序，脚本更新目标二进制、许可文件和 ZIP，保留用户数据。
 
 - dist/MacroTool/MacroTool.exe 可独立运行。
-- dist/MacroTool-win-x64.zip 包含 EXE、LICENSE、NOTICE.txt 和第三方许可。请保留随附声明。[发布页](https://github.com/Itsukiii/MacroTool/releases)计划同时提供对应源码包 MacroTool-0.9.4-source.zip，解压后可按本节构建。
+- dist/MacroTool-win-x64.zip 包含 EXE、LICENSE、NOTICE.txt 和第三方许可。请保留随附声明。[发布页](https://github.com/Itsukiii/MacroTool/releases)同时提供对应源码包 MacroTool-0.9.3-source.zip，解压后可按本节构建。
 - dist/diagnostics/pointer_probe.exe 是[现场指针诊断工具](docs/指针测量.md)。
 - native 下为应用源码和四组 CTest 测试，tests/v1 为兼容性样本。第三方 JSON 使用内置的 [nlohmann/json 3.12.0](third_party/nlohmann/LICENSE.MIT)。
 - 应用品牌只维护 assets/MacroTool.svg。更新 SVG 后执行 `powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/icons.ps1`，重新构建后执行 `powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify-icons.ps1`。已附生成的 ICO，正常编译直接使用。脚本按当前 SVG 的路径、圆角矩形和变换渲染，设计结构改变时应复核。
