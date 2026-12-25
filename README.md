@@ -7,11 +7,9 @@ MacroTool 是一款键盘/鼠标宏录制与自动重放工具，附带鼠标连
 
 基于C++20、Win32、Direct2D、DirectWrite，运行于Windows 10 / 11 x64。
 
-**[下载最新 Windows x64 便携版（v0.10.0）](https://github.com/Itsukiii/MacroTool/releases/download/v0.10.0/MacroTool-win-x64.zip)** · [配置与使用](#配置与使用) · [连点器](#连点器) · [迁移和备份](#迁移和备份)
+**[下载最新 Windows x64 便携版（v0.10.0）](https://github.com/Itsukiii/MacroTool/releases/download/v0.10.0/MacroTool-win-x64.zip)** · [如何使用？](#配置与使用) · [数据迁移](#迁移和备份)
 
 ![MacroTool 0.10.0 事件列表，展示六个预设事件及「导出本周报表」的动作和运行配置](docs/0.10.0/events.png)
-
-[事件列表](docs/store/screenshots/events.png) · [事件组](docs/store/screenshots/groups.png) · [连点器](docs/0.10.0/click-default.png)
 
 [隐私政策（简体中文）](https://macrotool.itsuki.world/privacy-zh) · [Privacy policy (English)](https://macrotool.itsuki.world/privacy-en)
 
@@ -32,6 +30,8 @@ MacroTool 是一款键盘/鼠标宏录制与自动重放工具，附带鼠标连
 
 ### 事件列表
 
+![MacroTool 0.10.0 事件列表界面](docs/store/screenshots/events.png)
+
 可录制或手动编辑一系列键盘、鼠标操作并保存为独立事件，针对单个事件配置循环运行。
 
 1. 在左侧「捕获设置」中勾选需要录制的动作类型。默认不录制鼠标移动轨迹，拖动操作仅记录按下和抬起时的坐标。
@@ -50,6 +50,8 @@ MacroTool 是一款键盘/鼠标宏录制与自动重放工具，附带鼠标连
 **录制内容以明文保存，请勿在录制期间输入密码等敏感信息。**
 
 ### 事件组
+
+![MacroTool 0.10.0 事件组界面](docs/store/screenshots/groups.png)
 
 可将多个事件编组串联运行，可针对整个事件组配置循环运行。
 
@@ -88,6 +90,8 @@ MacroTool 是一款键盘/鼠标宏录制与自动重放工具，附带鼠标连
 悬浮窗默认开启。录制时显示已用时间和动作数，回放时显示执行进度，连点时显示鼠标按键、点击次数、每秒点击次数（CPS）和已用时间。点击停止按钮可结束当前任务。
 
 ### 设置页
+
+![MacroTool 0.10.0 设置页面](docs/0.10.0/settings.png)
 
 点击右上角的齿轮图标打开设置页面。
 
