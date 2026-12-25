@@ -1,13 +1,15 @@
 # MacroTool 0.10.0
 
-![Release](https://img.shields.io/badge/candidate-v0.10.0-blue)
+[![Release](https://img.shields.io/badge/release-v0.10.0-blue)](https://github.com/Itsukiii/MacroTool/releases/tag/v0.10.0)
 [![License](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE)
 
 录制和回放键鼠宏，或使用独立连点器自动点击当前指针位置。便携单文件运行，另提供 Microsoft Store 候选包。
 
 基于C++20、Win32、Direct2D、DirectWrite，运行于Windows 10 / 11 x64。
 
-![事件列表](docs/store/screenshots/events.png)
+![MacroTool 0.10.0 连点器界面，展示点击设置、触发方式、连点规则和实时统计](docs/0.10.0/click-default.png)
+
+[事件列表](docs/store/screenshots/events.png) · [事件组](docs/store/screenshots/groups.png) · [连点器](docs/0.10.0/click-default.png)
 
 [隐私政策（简体中文）](https://macrotool.itsuki.world/privacy-zh) · [Privacy policy (English)](https://macrotool.itsuki.world/privacy-en)
 
