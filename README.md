@@ -1,9 +1,9 @@
-# MacroTool 0.9.4
+# MacroTool 0.10.0
 
-![Release](https://img.shields.io/badge/release-v0.9.4-blue)
+![Release](https://img.shields.io/badge/candidate-v0.10.0-blue)
 [![License](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE)
 
-一款键盘鼠标宏录制与自动重复回放工具。便携单文件运行，另提供 Microsoft Store 候选包。
+录制和回放键鼠宏，或使用独立连点器自动点击当前指针位置。便携单文件运行，另提供 Microsoft Store 候选包。
 
 基于C++20、Win32、Direct2D、DirectWrite，运行于Windows 10 / 11 x64。
 
@@ -17,18 +17,29 @@
 2. 在「事件列表」勾选需要捕获的输入。默认关闭移动轨迹，此时拖动保留端点和时间。选择开始录制、重新录制或追加录制，结束后核对动作，命名并保存。避免在录制期间输入密码。只有主动录制时才收集动作。
 3. 可在列表中按名称或数字 ID 搜索。点击动作选中，双击编辑，方向键切换行，Delete 删除，Ctrl+S 保存。简化视图按组合动作操作，复杂动作可切到完整信息逐项编辑。新增单击默认按住 50 ms。定位预览持续一秒，取点用左键确认，右键或 Esc 取消。
 4. 在「事件组」中添加已保存的事件或插入暂停。引用仅依靠数字 ID，同 ID 的替代事件直接生效。缺失引用保留原位，确认继续后会在缺失步骤停止。每次引用执行一遍，整组独立设置轮数、倍速和轮间隔，组内显式暂停保持原时长。
-5. 执行前检查目标窗口、坐标、倒计时和停止方式。回放会实际输入，建议先在空白测试窗口试跑。设置里可指定两项切换热键，清空后可通过主窗或悬浮窗停止。空闲时只注册已设置的系统热键。自动最小化录制和执行可分别开关，默认均关闭，悬浮窗默认开启。
+5. 执行前检查目标窗口、坐标、倒计时和停止方式。回放会实际输入，建议先在空白测试窗口试跑。设置里可指定两项切换热键，清空后可通过主窗或悬浮窗停止。自动最小化录制和执行可分别开关，默认均关闭，悬浮窗默认开启。
 6. 用执行热键启动时，先松开主键和组合修饰键，随后开始倒计时或执行。等待期间仍可停止。按钮启动无需等待松键。
 7. 标题栏支持拖动、图钉置顶和最小化。默认关闭方式为「每次询问」，弹框前会停止当前任务并保留录制草稿，取消后不会续跑。预先选定「最小化至托盘」时，关闭窗口后任务继续。双击托盘图标或再次启动可恢复。普通最小化不会停止任务。
 8. 用 Tab 或 Shift+Tab 在可见控件间切换，空格切换复选框，Enter 激活按钮。下拉列表支持方向键、Enter 和 Esc。窄屏可用「运行配置」收起左栏，配置较长时用滚轮或 Page Up / Page Down 翻页。
 
-## 0.9.4 使用提示
+## [连点器](docs/0.10.0/click-default.png)
+
+- 打开第三页，默认每 100 ms 单击一次左键，次数不限。建议先选「次数」并填 1，在空白测试窗口试用。点「开始连点」后有 1 秒移开指针，也可以直接取消。主按钮、悬浮窗和托盘可停止。指向本应用或托盘时暂停发送，计时继续。
+- 可选左右键、中键和两个侧键。间隔从按下起算，支持随机范围。自动按下时长取间隔的一半向下取整，最多 20 ms。手动值可为零，须小于最短间隔。实际 CPS 按最近一秒成功发送的完整点击对统计，受调度影响，目标软件可能忽略输入。
+- 触发键默认空，录入后可选择触发方式。可绑定全局键盘或鼠标组合，切换模式再次按下停止，按住模式松开即停。触发键启动没有倒计时。修饰键仍会影响目标。开启鼠标拦截会阻止匹配按键传给其他窗口，请慎用左右键。要恢复正常操作，在本页清除绑定。
+- 有效参数写入活动目录的 `config/autoclicker.json`，随库迁移。启动不自动执行，统计不保存。录制、回放和连点不能同时运行。
+
+## 0.10.0 使用提示
 
 - 首次启用键盘录制时，可在提示中打开[中文隐私政策](https://macrotool.itsuki.world/privacy-zh)，也可以通过「设置 → 隐私政策」查看。点击「继续」才会确认。取消不会替换原事件。确认后该设置随数据目录保存。录制可跨应用，明文文件可能还原输入。关闭悬浮窗时请留意窗口标题与任务栏录制提示，可恢复窗口后停止，或使用录制热键、托盘菜单。
 
-- 应用图标来自 [MacroTool.svg](assets/MacroTool.svg)。标题栏、Windows 大小图标及托盘共用同一组多尺寸资源。[查看从 EXE 提取的图标](docs/native/icons.png)。
+- 应用图标来自 [MacroTool.svg](assets/MacroTool.svg)。标题栏、Windows 大小图标及托盘共用同一组多尺寸资源。[查看从 EXE 提取的图标](docs/phase7/icons.png)。
 - 取点时以左键按下位置为准，右键或 Esc 取消。
 - 停止录制时，为本轮保留且尚未松开的键或鼠标按钮补记抬起。追加录制不会改写原有动作。若出现配对提示，请切换完整视图核对。
+
+## 滚轮简化视图
+
+[连续滚动](docs/phase7/wheel.png)按相邻间隔不超过 500 ms、同方向、同轴、修饰键不变合并。中间移动和滚轮坐标相对起点每轴最多偏移 8 像素。累计滚动量按 120 单位一格换算。独立 Ctrl 缩放可整行操作，共用修饰键时编辑会先展开。[完整视图](docs/phase7/wheel-full.png)与回放保留全部原始动作。
 
 ## 键盘简化视图
 
@@ -40,9 +51,10 @@
 
 两个渠道按用户共用单实例，第二次启动只唤起先启动的一份。切换前请从托盘彻底退出。商店版不会自动导入便携版。
 
-1. 各自启动一次，在「设置 → 打开数据目录」记下实际位置，退出后再启动另一版。
-2. 完全退出后分别备份源和目标目录中的 settings.json、整个 config 及已有的 .bak 文件。卸载或重置商店版可能删除这些数据。
-3. 将目标原有数据移到备份位置，再整体复制源数据，不混合两个库，不移动商店安装文件。重新打开检查事件和事件组。
+1. 打开[设置 → 数据目录](docs/phase7/settings.png)，悬停查看完整路径。空闲时点「更改目录…」，选择可信空文件夹或已有完整数据的目录。录制以明文保存，请留意共享和云盘同步。
+2. [复制并切换](docs/phase7-addendum/copy.png)会保留旧副本，之后只更新新位置。取消勾选保留选项即可[移动](docs/phase7-addendum/move.png)，核验并启用后才会尝试清理源文件。若有占用、变更或中断，请核对两处内容后再自行清理。切换成功后应用会自动重启一次并打开新库。如交接失败，请按提示手动启动并核对两处数据。
+3. [使用已有数据](docs/phase7/existing.png)会使用目标自己的设置及库，不合并。恢复默认时可能选回过时副本，若要迁回最新数据，请先移走默认位置的旧库。两个渠道各自在默认位置保存 data-location.json，不会沿目标文件夹内的定位文件继续跳转。
+4. 商店卸载或重置会清除 LocalState 和其中的定位文件或副本。请选择包外的普通文件夹，重装后手动选回。外部副本不会随卸载清除。彻底删除方法见 [隐私政策](PRIVACY.md)。发现外置盘失联时可[重试或重新选择](docs/phase7/recovery.png)。
 
 V2 使用 config/macros、config/chains 下的独立 JSON 和 config/library.json 元数据，保留内部字段及 format_version。V1 转换前会生成 settings.v1.bak 和 config/library.v1.bak。重复 ID、无效文件或外部修改会触发保护，请先备份再处理冲突。回退时退出新版，恢复完整备份到独立空目录。
 
@@ -56,16 +68,16 @@ examples 是示例库。将其内容复制到一份独立的 EXE 旁试用，避
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ~~~
 
-默认使用 VS 2022 x64 Release。也可在已配置 MSVC 和 Ninja 的 x64 开发者终端加 -Ninja。加 -NoPublish 只编译并运行 CTest。构建前先退出发布目录中的程序，脚本更新目标二进制、许可文件和 ZIP，保留用户数据。
+默认使用 VS 2022 x64 Release。也可在已配置 MSVC 和 Ninja 的 x64 开发者终端加 -Ninja。加 -NoPublish 只编译并运行 CTest。构建前先退出发布目录中的程序，脚本更新目标二进制和 ZIP，保留用户数据。
 
-- dist/MacroTool/MacroTool.exe 可独立运行。
-- dist/MacroTool-win-x64.zip 包含 EXE、LICENSE、NOTICE.txt 和第三方许可。请保留随附声明。[发布页](https://github.com/Itsukiii/MacroTool/releases)同时提供对应源码包 MacroTool-0.9.3-source.zip，解压后可按本节构建。
-- dist/diagnostics/pointer_probe.exe 是[现场指针诊断工具](docs/指针测量.md)。
-- native 下为应用源码和四组 CTest 测试，tests/v1 为兼容性样本。第三方 JSON 使用内置的 [nlohmann/json 3.12.0](third_party/nlohmann/LICENSE.MIT)。
+- dist/0.10.0-final/MacroTool/MacroTool.exe 可独立运行。
+- dist/0.10.0-final/MacroTool-win-x64.zip 仅含 EXE，内嵌 LICENSE、NOTICE.txt 和第三方许可。正式发布时应在[发布页](https://github.com/Itsukiii/MacroTool/releases)同时提供对应源码包 MacroTool-0.10.0-source.zip，解压后可按本节构建。
+- build/x64/pointer_probe.exe（Ninja） 是[现场指针诊断工具](docs/指针测量.md)。
+- native 下为应用源码和五组 CTest 测试，tests/v1 为兼容性样本。第三方 JSON 使用内置的 [nlohmann/json 3.12.0](third_party/nlohmann/LICENSE.MIT)。
 - 应用品牌只维护 assets/MacroTool.svg。更新 SVG 后执行 `powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/icons.ps1`，重新构建后执行 `powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify-icons.ps1`。已附生成的 ICO，正常编译直接使用。脚本按当前 SVG 的路径、圆角矩形和变换渲染，设计结构改变时应复核。
 - 功能图标采用内嵌矢量轮廓，详见[图标来源与许可](third_party/README.md)。正常构建不需要下载图标或安装转换器。
-- 在隔离测试桌面关闭全部 MacroTool 后，可运行 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify.ps1 -Exe dist/MacroTool/MacroTool.exe。此脚本会刷新 docs/native 下的截图。只有在独立、无其他输入的测试桌面才添加 -Record。
-- [0.9.4 验收报告](docs/store/acceptance.md)及[商店提交资料](docs/store/submission.md)。[0.9.3 验收报告](docs/验收报告.md)记录实测范围及尚待现场核验项。[界面验证](docs/native/README.md)附截图及自动化记录。
+- 在隔离测试桌面关闭全部 MacroTool 后，可运行 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify.ps1 -Exe dist/0.10.0-final/MacroTool/MacroTool.exe。此脚本会刷新 docs/native 下的截图。添加 -ClickOnly 可单测连点配置，-PickerOnly 可单测系统目录选择及切换。只有在独立、无其他输入的测试桌面才添加 -Record。
+- [0.10.0 界面回归](docs/0.10.0/acceptance.md)、[0.9.5 追加版验收](docs/phase7-addendum/acceptance.md)、[0.9.5 首轮验收报告](docs/phase7/acceptance.md)、[0.9.4 验收报告](docs/store/acceptance.md)及[商店提交资料](docs/store/submission.md)。[0.9.3 验收报告](docs/验收报告.md)记录实测范围及尚待现场核验项。[界面验证](docs/native/README.md)附截图及自动化记录。
 
 ## 构建商店候选包
 
@@ -75,7 +87,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\build-store.ps1
 ~~~
 
-输出位于 dist，版本取自 packaging/store/AppxManifest.xml.in。候选 MSIX 未签名，不能直接作为本地安装包。脚本不修改证书或系统策略。详细步骤见[商店提交资料](docs/store/submission.md)。
+输出位于 dist/0.10.0-final，版本取自 packaging/store/AppxManifest.xml.in。候选 MSIX 未签名，不能直接作为本地安装包。脚本不修改证书或系统策略。详细步骤见[商店提交资料](docs/store/submission.md)。
 
 ## 开源许可证
 

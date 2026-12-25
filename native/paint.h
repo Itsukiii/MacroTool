@@ -86,7 +86,7 @@ struct Canvas {
         rt->DrawRoundedRectangle(D2D1::RoundedRect(b.rect(),radius,radius),color(c),stroke);
     }
     ID2D1PathGeometry* paths[int(Icon::Count)]{};
-    void icon(Box b,Icon i,unsigned c,int size=18){
+    void icon(Box b,Icon i,unsigned c,int size=18,float rotation=0){
         auto& geo=paths[int(i)];
         if(!geo){
             verify(factory->CreatePathGeometry(&geo));
@@ -107,7 +107,7 @@ struct Canvas {
             end();HRESULT hr=sink->Close();drop(sink);verify(hr);
         }
         D2D1_MATRIX_3X2_F before;rt->GetTransform(&before);
-        rt->SetTransform(D2D1::Matrix3x2F::Scale(size/20.f,size/20.f)*
+        rt->SetTransform(D2D1::Matrix3x2F::Rotation(rotation,{10,10})*D2D1::Matrix3x2F::Scale(size/20.f,size/20.f)*
             D2D1::Matrix3x2F::Translation(b.x+(b.w-size)*.5f,b.y+(b.h-size)*.5f)*before);
         rt->FillGeometry(geo,color(c));
         rt->SetTransform(before);

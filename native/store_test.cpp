@@ -1,5 +1,5 @@
 // Run against private copies of the historical fixtures, never production data.
-#include "store.h"
+#include "location.h"
 #include "data_root.h"
 #include <fstream>
 #include <iostream>
@@ -200,6 +200,132 @@ void test(const fs::path& root,const fs::path& src) {
 }
 }
 
+
+void locations(const fs::path& root,const fs::path& repo){
+    auto a=root/"App"/"LocalState", b=root/L"目录 B",c=root/"C";
+    fs::create_directories(a);fs::create_directory(b);fs::create_directory(c);
+    auto meta=fs::path("config/library.json");
+    auto input=repo/"tests"/"v1";
+    write(a/meta,bytes(input/"library.json"));
+    write(a/"settings.json",bytes(input/"settings.json"));
+    Store src;
+    Location loc;loc.base=a;loc.packaged=true;
+    auto old=loc.probe(a,nullptr);
+    VERIFY(old.existing&&!fs::exists(a/"config/macros")&&!fs::exists(a/"settings.v1.bak"));
+    loc.open(src);
+    auto prefs=src.settings;prefs["keyboard_notice_v1"]=true;prefs["custom"]="sample";src.saveSettings(prefs);
+    auto autoFile=fs::path("config/autoclicker.json");
+    VERIFY(!fs::exists(a/autoFile)&&src.click==ClickConfig{});
+    ClickConfig clicks;clicks.button=4;clicks.vk=VK_XBUTTON1;clicks.block=true;
+    clicks.interval=72;clicks.pressedMode=true;
+    src.saveClick(clicks);
+    auto first=src.snapshot();
+    VERIFY(first.contains(autoFile)&&!src.settings.contains("autoclicker"));
+    auto broken=root/"broken";Store test;test.load(broken);
+    write(broken/autoFile,"invalid");test.load(broken);
+    VERIFY(test.click.vk==0&&!test.clickWarning.empty()&&test.lib.contains("events"));
+    rejects([&]{test.saveClick(clicks);});VERIFY(bytes(broken/autoFile)=="invalid");
+    auto lone=root/"only";write(lone/autoFile,clicks.json().dump());
+    rejects([&]{loc.probe(lone,&src);});
+    Location interrupted;interrupted.base=root/"interrupted";
+    Store original;original.load(interrupted.base);original.saveClick(clicks);
+    interrupted.open(original);interrupted.handoff=[](){return false;};
+    auto safe=root/"no-restart";fs::create_directory(safe);
+    VERIFY(!interrupted.activate(interrupted.probe(safe,&original),&original,true));
+    VERIFY(bytes(safe/autoFile)==bytes(interrupted.base/autoFile)&&fs::exists(interrupted.base/meta));
+    VERIFY(first.contains("settings.v1.bak")&&first.contains("config/library.v1.bak"));
+    VERIFY(loc.probe(a/".",&src).path.empty());
+    rejects([&]{loc.probe(a/"config/macros",&src);});
+    rejects([&]{loc.probe(a.root_path(),&src);});
+    fs::create_directory(a/"private");
+    rejects([&]{loc.probe(a/"private",&src);});
+    auto target=loc.probe(b,&src);
+    VERIFY(target.allowMove&&!target.existing&&target.events==src.lib["events"].size());
+    auto partial=root/"partial";
+    write(partial/"settings.json","{}");
+    rejects([&]{loc.probe(partial,&src);});
+    write(partial/meta,"{");
+    rejects([&]{loc.probe(partial,&src);});
+    VERIFY(bytes(partial/meta)=="{"&&!fs::exists(partial/"config/macros"));
+    static int fault;
+    loc.checkpoint=[](int i){if(i==fault)throw std::runtime_error("injected failure");};
+    for(fault=1;fault<=4;++fault){
+        rejects([&]{loc.activate(target,&src,true);});
+        VERIFY(fs::is_empty(b)&&src.snapshot()==first&&!fs::exists(a/"data-location.json"));
+    }
+    static fs::path destination;
+    destination=b;
+    loc.checkpoint=[](int i){if(i==2)write(destination/"other","external");};
+    rejects([&]{loc.activate(target,&src,true);});
+    VERIFY(bytes(b/"other")=="external");
+    rejects([&]{loc.probe(b,&src);});
+    fs::remove(b/"other");
+    destination=a;
+    loc.checkpoint=[](int i){if(i==4)write(destination/"data-location.json","external");};
+    rejects([&]{loc.activate(target,&src,true);});
+    VERIFY(fs::is_empty(b)&&src.snapshot()==first&&bytes(a/"data-location.json")=="external");
+    fs::remove(a/"data-location.json");
+    loc.checkpoint=nullptr;
+    VERIFY(loc.activate(target,&src,false));
+    Store dest;loc.open(dest);
+    VERIFY(dest.snapshot()==first&&dest.settings==prefs&&dest.lib==src.lib);
+    VERIFY(dest.click==clicks&&!loc.confirmTrigger);
+    ClickConfig newer=clicks;newer.interval=115;dest.saveClick(newer);
+    auto lib=dest.lib;
+    lib["events"][0]["name"]="modified";
+    dest.saveLibrary(lib);
+    VERIFY(src.snapshot()==first);
+    auto back=loc.probe(a,&dest);
+    VERIFY(back.existing&&loc.activate(back,&dest,false));
+    loc.open(src);
+    VERIFY(!loc.custom&&src.lib!=lib&&loc.noticeRequired);
+    VERIFY(src.click==clicks&&loc.confirmTrigger);
+    loc.allowTrigger();loc.acknowledged();loc.open(src);VERIFY(!loc.noticeRequired&&!loc.confirmTrigger);
+    Location reinstall;reinstall.base=root/"reinstalled";fs::create_directory(reinstall.base);
+    Store empty;reinstall.open(empty);
+    VERIFY(reinstall.activate(reinstall.probe(b,&empty),&empty,false));
+    reinstall.open(dest);
+    VERIFY(dest.click==newer&&reinstall.confirmTrigger&&dest.lib==lib&&reinstall.noticeRequired&&dest.settings.contains("keyboard_notice_v1"));
+    fs::rename(b,root/"offline");
+    rejects([&]{reinstall.open(dest);});
+    VERIFY(!fs::exists(b));
+    Store foreign;foreign.load(b);
+    rejects([&]{reinstall.open(dest);});
+    auto pointer=reinstall.base/"data-location.json";
+    write(pointer,"bad");
+    rejects([&]{reinstall.open(dest);});
+    VERIFY(reinstall.activate(reinstall.probe(reinstall.base,nullptr),nullptr,false));
+    reinstall.open(empty);
+    write(a/"config/notes.txt","keep");
+    write(a/"MacroTool.exe","keep");
+    VERIFY(loc.activate(loc.probe(c,&src),&src,true));
+    VERIFY(!fs::exists(a/meta)&&!fs::exists(a/autoFile)&&fs::exists(c/autoFile)&&bytes(a/"config/notes.txt")=="keep"&&bytes(a/"MacroTool.exe")=="keep");
+    loc.open(dest);
+    VERIFY(loc.activate(loc.probe(a,&dest),&dest,true));
+    loc.open(src);
+    VERIFY(fs::is_empty(c)&&!loc.custom&&!fs::exists(a/"data-location.json"));
+    loc.checkpoint=[](int i){if(i==5)write(destination/"settings.json","external");};
+    destination=a;
+    VERIFY(!loc.activate(loc.probe(c,&src),&src,true));
+    loc.open(dest);VERIFY(dest.lib==src.lib&&bytes(a/"settings.json")=="external");
+    Location locked;locked.base=root/"locked";
+    auto held=root/"held";fs::create_directory(held);
+    Store lockedStore;lockedStore.load(locked.base);locked.open(lockedStore);
+    HANDLE lock=CreateFileW((locked.base/"settings.json").c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
+    VERIFY(lock!=INVALID_HANDLE_VALUE);
+    VERIFY(!locked.activate(locked.probe(held,&lockedStore),&lockedStore,true));
+    CloseHandle(lock);locked.open(lockedStore);
+    VERIFY(lockedStore.root()==held&&fs::exists(locked.base/"settings.json"));
+    auto cross=fs::current_path()/"build"/("location-test-"+std::to_string(GetCurrentProcessId()));
+    if(fs::is_directory(cross.parent_path())&&fs::create_directory(cross)){
+        loc.checkpoint=nullptr;
+        VERIFY(loc.activate(loc.probe(cross,&dest),&dest,true));
+        VERIFY(fs::is_empty(c));loc.open(src);VERIFY(src.click==clicks);
+        std::cout<<"move "<<c.root_name().string()<<" -> "<<cross.root_name().string()<<"\n";
+        VERIFY(loc.activate(loc.probe(c,&src),&src,true));VERIFY(fs::remove(cross));
+    }
+}
+
 int main() {
     auto src=fs::absolute(fs::path(__FILE__)).parent_path().parent_path();
     if (!fs::exists(src/"tests"/"v1")) src=fs::current_path();
@@ -217,6 +343,7 @@ int main() {
         local.saveSettings(confirmed);local.load(local.root());
         VERIFY(local.settings.at("keyboard_notice_v1")==true && !portable.settings.contains("keyboard_notice_v1"));
         test(root,src);
+        locations(root/"location",src);
         fs::remove_all(root);
         std::cout<<"Store: V1/V2, discovery, IDs, extensions, backup, external change protection passed\n";
         return 0;

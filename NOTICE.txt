@@ -1,4 +1,4 @@
-MacroTool 0.9.4
+MacroTool 0.10.0
 Copyright (C) 2026 Itsukiii
 SPDX-License-Identifier: GPL-3.0-only
 
@@ -12,8 +12,8 @@ Privacy policy (Simplified Chinese): https://macrotool.itsuki.world/privacy-zh
 Privacy policy (English): https://macrotool.itsuki.world/privacy-en
 
 Complete corresponding source, including build scripts and resources:
-MacroTool-0.9.4-source.zip (see README.md for build instructions)
-https://github.com/Itsukiii/MacroTool/releases/tag/v0.9.4
+MacroTool-0.10.0-source.zip (see README.md for build instructions)
+https://github.com/Itsukiii/MacroTool/releases/tag/v0.10.0
 
 Third-party components retain their own copyright and license terms.
 

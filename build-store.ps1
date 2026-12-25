@@ -31,21 +31,24 @@ $id=$xml.Package.Identity
 $version=[version]$id.Version
 if($version.Major -lt 1 -or $version.Revision -ne 0 -or $id.ProcessorArchitecture -ne 'x64'){throw 'Invalid Store version or architecture'}
 $package="MacroTool_" + $id.Version + "_x64.msix"
-$exe=(Get-Item dist/MacroTool/MacroTool.exe)
-$info=$exe.VersionInfo
 $appVersion=[regex]::Match([IO.File]::ReadAllText("$PWD/CMakeLists.txt"),'project\(MacroTool VERSION ([\d.]+)').Groups[1].Value
+$dest="$PWD/dist/$appVersion-final"
+$exe=Get-Item -LiteralPath "$dest/MacroTool/MacroTool.exe"
+$info=$exe.VersionInfo
+
 if($info.ProductVersion -ne $appVersion -or $info.FileVersion -ne $appVersion -or
     "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart).$($info.FilePrivatePart)" -ne "$appVersion.0"){throw 'EXE version mismatch'}
 $files=@('MacroTool.exe','LICENSE','NOTICE.txt','third_party/nlohmann/LICENSE.MIT',
     'third_party/nlohmann/Apache-2.0.txt','third_party/fluent/LICENSE','third_party/octicons/LICENSE')
 Add-Type -AssemblyName System.IO.Compression.FileSystem,System.Drawing
-$archive=[IO.Compression.ZipFile]::OpenRead("$PWD/dist/MacroTool-win-x64.zip")
+$archive=[IO.Compression.ZipFile]::OpenRead("$dest/MacroTool-win-x64.zip")
 try {
-    if(Compare-Object $files @($archive.Entries.FullName)){throw 'Unexpected portable ZIP contents'}
+    if(Compare-Object @('MacroTool.exe') @($archive.Entries.FullName)){throw 'Unexpected portable ZIP contents'}
     foreach($file in $files){
         $target=Join-Path $stage $file
         New-Item -Type Directory -Force (Split-Path $target) | Out-Null
-        [IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry($file),$target)
+        if($file -eq "MacroTool.exe"){ [IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry($file),$target) }
+        else { Copy-Item -LiteralPath $file -Destination $target }
         $original=if($file -eq 'MacroTool.exe'){$exe.FullName}else{"$PWD/$file"}
         if((Digest $original) -ne (Digest $target)){throw "Portable ZIP mismatch: $file"}
     }
@@ -83,8 +86,8 @@ try {
     $names=@($entries.Entries.FullName)
     if(Compare-Object ($files+@('AppxBlockMap.xml','[Content_Types].xml')) $names){throw "Unexpected MSIX contents: $names"}
 } finally { $entries.Dispose() }
-Copy-Item "$work/$package" "dist/$package" -Force
+Copy-Item "$work/$package" "$dest/$package" -Force
 @("Application $appVersion / Store $version x64",$id.Name,$id.Publisher,$xml.Package.Properties.PublisherDisplayName,
     "EXE SHA256 $(Digest $exe.FullName)","MSIX SHA256 $(Digest "$work/$package")",$names) |
     Tee-Object -FilePath "$work/verification.txt"
-Write-Host "Validated dist/$package. Unsigned. Evidence: $work"
+Write-Host "Validated $dest/$package. Unsigned. Evidence: $work"

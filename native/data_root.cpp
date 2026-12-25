@@ -5,10 +5,12 @@
 #include <wrl.h>
 #include <wrl/wrappers/corewrappers.h>
 
-std::filesystem::path DataRoot::current() {
+std::filesystem::path DataRoot::current(bool* packagedMode) {
+    if(packagedMode)*packagedMode=true;
     UINT32 size = 0;
     LONG result = GetCurrentPackageFullName(&size, nullptr);
     if (!packaged(result, size)) {
+        if(packagedMode)*packagedMode=false;
         wchar_t exe[32768];
         DWORD n = GetModuleFileNameW(nullptr, exe, ARRAYSIZE(exe));
         if (!n || n >= ARRAYSIZE(exe)) throw std::runtime_error("无法读取便携版程序目录");

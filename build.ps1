@@ -21,19 +21,13 @@ Invoke-NativeBuildStep cmake (@("-S",".","-B",$dir,"-DBUILD_TESTING=ON")+$genera
 Invoke-NativeBuildStep cmake @("--build",$dir,"--config","Release","--parallel","4")
 Invoke-NativeBuildStep ctest @("--test-dir",$dir,"-C","Release","--output-on-failure")
 if (!$NoPublish) {
-    New-Item -ItemType Directory -Force dist/MacroTool,dist/diagnostics | Out-Null
-    Copy-Item -LiteralPath "$out/MacroTool.exe" -Destination dist/MacroTool/MacroTool.exe -Force
-    Copy-Item -LiteralPath "$out/pointer_probe.exe" -Destination dist/diagnostics/pointer_probe.exe -Force
-    $zip=Join-Path $PWD "dist/MacroTool-win-x64.zip"
-    $notices=@("LICENSE","NOTICE.txt","third_party/nlohmann/LICENSE.MIT",
-        "third_party/nlohmann/Apache-2.0.txt","third_party/fluent/LICENSE","third_party/octicons/LICENSE")
-    foreach ($file in $notices) {
-        $target=Join-Path "dist/MacroTool" $file
-        New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
-        Copy-Item -LiteralPath $file -Destination $target -Force
-    }
-    Push-Location dist/MacroTool
-    try { Invoke-NativeBuildStep cmake (@("-E","tar","cf",$zip,"--format=zip","--","MacroTool.exe")+$notices) }
+    $version=([regex]::Match([IO.File]::ReadAllText("$PWD/CMakeLists.txt"),"project\(MacroTool VERSION ([\d.]+)")).Groups[1].Value
+    if(!$version){throw "Missing application version"}
+    $dest=Join-Path $PWD "dist/$version-final"
+    New-Item -ItemType Directory -Force "$dest/MacroTool" | Out-Null
+    Copy-Item -LiteralPath "$out/MacroTool.exe" -Destination "$dest/MacroTool/MacroTool.exe" -Force
+    Push-Location "$dest/MacroTool"
+    try { Invoke-NativeBuildStep cmake @("-E","tar","cf","$dest/MacroTool-win-x64.zip","--format=zip","--","MacroTool.exe") }
     finally { Pop-Location }
-    Write-Host "Ready: dist/MacroTool/MacroTool.exe"
+    Write-Host "Ready: $dest/MacroTool/MacroTool.exe"
 }

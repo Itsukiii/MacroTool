@@ -1031,7 +1031,7 @@ void engine_unit_tests() {
         int stopWait=-1, waits=0, released=0;
         bool physical=false;
         vector<int> starts;
-        vector<tuple<double,Type,Key,bool>> trace;
+        vector<tuple<double,Type,Key,bool,int,int,int,bool>> trace;
         double now() const override { return time; }
         void wait(double delay) override {
             if (++waits==stopWait) SetEvent(cancel);
@@ -1039,7 +1039,7 @@ void engine_unit_tests() {
         }
         bool held(const Action&) const override { return physical; }
         void send(const Action& a,bool release) override {
-            trace.emplace_back(time,a.type,a.id(),release);
+            trace.emplace_back(time,a.type,a.id(),release,a.x,a.y,a.delta,a.horizontal);
             if (release) ++released;
             else if (a.down()) starts.push_back(int(time));
         }
@@ -1121,6 +1121,12 @@ void engine_unit_tests() {
             data.push_back({{"type",code>0?"key_down":"key_up"},{"vk",abs(code)},{"scan",0},{"extended",false}});
             data.push_back({{"type","wait"},{"duration_us",22111}});
         }
+        data.push_back({{"type","key_down"},{"vk",162},{"scan",29},{"extended",false}});
+        for(int delta:{30,30,-120,-120}){
+            data.push_back({{"type","wait"},{"duration_us",32001}});
+            data.push_back({{"type","wheel"},{"x",80},{"y",60},{"delta",delta},{"horizontal",false}});
+        }
+        data.push_back({{"type","key_up"},{"vk",162},{"scan",29},{"extended",false}});
         auto before=data.dump();
         Fake first(cancel);assert(first.run(prepare(example,events,true)).error.empty());
         for(int i=0;i<3;++i){

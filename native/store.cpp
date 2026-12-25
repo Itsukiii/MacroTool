@@ -255,6 +255,7 @@ void validatePrefs(J& d) {
 
 vector<Path> objects(const Path& directory) {
     vector<Path> paths;
+    if(!fs::exists(directory)) return paths;
     for (auto& e:fs::directory_iterator(directory)) {
         if (e.is_symlink() || !e.is_regular_file()) continue;
         auto filename=e.path().filename().wstring();
@@ -296,6 +297,27 @@ void splitV1(const Path& root, const J& legacy) {
 
 } // namespace
 
+void Store::readClick(){
+    click={};clickWarning.clear();
+    autoFile={root()/"config/autoclicker.json",{}};
+    try{
+        autoFile.raw=readFile(autoFile.path);
+        if(autoFile.raw)click=ClickConfig::parse(J::parse(*autoFile.raw));
+    }catch(const std::exception&){
+        clickWarning=L"连点配置无法读取，已停用其快捷键。请移走或修复 config\\autoclicker.json 后重新启动。";
+    }
+}
+void Store::saveClick(const ClickConfig& data){
+    require(clickWarning.empty(),utf8(clickWarning));
+    require(data.error().empty(),utf8(data.error()));
+    check(meta.path,meta.raw);
+    J doc=autoFile.raw?J::parse(*autoFile.raw):J::object();
+    doc.update(data.json());
+    Bytes after=encode(doc);
+    writeFile(autoFile.path,autoFile.raw,after);
+    autoFile.raw=std::move(after);click=data;
+}
+
 void Store::load(fs::path root) {
     files.clear();
     warnings.clear();
@@ -309,12 +331,13 @@ void Store::load(fs::path root) {
     }
     try {
         settings=readSettings();
+        readClick();
     } catch(const std::exception& e) {
         throw std::runtime_error(name(prefs.path)+"\n"+e.what());
     }
 }
 
-J Store::readSettings() {
+J Store::readSettings(bool probe) {
     prefs.raw=readFile(prefs.path);
     J d=prefs.raw ? J::parse(*prefs.raw) : defaultPrefs();
     bool legacy=field(d,"format_version",1,2)==1;
@@ -332,6 +355,7 @@ J Store::readSettings() {
         d["format_version"]=2;
     }
     validatePrefs(d);
+    if(probe)return d;
     if (legacy) backup(prefs.path,prefs.raw);
     if (!prefs.raw || legacy) {
         auto raw=encode(d);
@@ -341,7 +365,7 @@ J Store::readSettings() {
     return d;
 }
 
-J Store::readLibrary() {
+J Store::readLibrary(bool probe) {
     auto root=meta.path.parent_path();
     meta.raw=readFile(meta.path);
     J info;
@@ -352,6 +376,14 @@ J Store::readLibrary() {
         info=J::parse(*meta.raw);
         if (field(info,"format_version",1,2)==1) {
             auto converted=metadata(info);
+            if(probe){
+                for(auto& g:groups)for(auto& file:objects(root/g.folder)){
+                    auto item=J::parse(*readFile(file));
+                    auto& list=info.at(g.items);
+                    require(std::find(list.begin(),list.end(),item)!=list.end(),"旧库存在冲突的独立文件");
+                }
+                return info;
+            }
             backup(meta.path,meta.raw);
             splitV1(root,info);
             auto raw=encode(converted);
@@ -402,12 +434,13 @@ J Store::readLibrary() {
             if (auto it=items.find(k.get<Id>());it!=items.end()) {
                 rows.push_back(std::move(it->second));
                 items.erase(it);
-            }
+            } else if(probe)throw std::runtime_error(warnings.empty()?"索引引用的文件缺失":utf8(warnings));
         }
         for (auto& entry:items) rows.push_back(std::move(entry.second));
     }
     data["next_event_id"]=std::max(data["next_event_id"].get<Id>(),high);
     auto actual=metadata(data,true);
+    if(probe)return data;
     if (!meta.raw || (warnings.empty() && actual!=info)) {
         auto raw=encode(actual);
         writeFile(meta.path,meta.raw,raw);
@@ -417,6 +450,7 @@ J Store::readLibrary() {
 }
 
 void Store::saveSettings(J data) {
+    check(meta.path,meta.raw);
     validatePrefs(data);
     auto raw=encode(data);
     if (!prefs.raw || *prefs.raw!=raw) {
@@ -476,3 +510,31 @@ void Store::saveLibrary(J data) {
     }
     lib=std::move(data);
 }
+
+void Store::inspect(fs::path dir) {
+    *this=Store{};
+    meta.path=dir/L"config"/L"library.json";
+    prefs.path=dir/L"settings.json";
+    require(fs::exists(meta.path),"缺少库索引，不能启用该目录");
+    lib=readLibrary(true);
+    require(meta.raw && warnings.empty(),"库文件损坏或 ID 重复，请先检查数据");
+    settings=readSettings(true);
+    readClick();
+}
+
+Store::Snapshot Store::snapshot() const {
+    Snapshot result;
+    auto add=[&](const File& f){
+        check(f.path,f.raw);
+        if(f.raw) result.emplace(f.path.lexically_relative(root()),*f.raw);
+    };
+    add(meta);add(prefs);add(autoFile);
+    for(auto& [key,file]:files)add(file);
+    for(auto p:{prefs.path,meta.path}){
+        p.replace_extension(L".v1.bak");
+        if(auto bytes=readFile(p))result.emplace(p.lexically_relative(root()),std::move(*bytes));
+    }
+    return result;
+}
+
+#include "location.inc"

@@ -1,0 +1,59 @@
+1/4 Test #1: engine ...........................   Passed    6.08 sec
+2/4 Test #2: store ............................   Passed    1.96 sec
+3/4 Test #3: dialogs ..........................   Passed    0.09 sec
+4/4 Test #4: geometry .........................   Passed    0.01 sec
+100% tests passed out of 4
+Total Test time (real) =   8.16 sec
+Recording: four sessions; synthetic 10000-move drag, one hit test, queued in 1035 us, verified in 24079 us total
+Fake clock: event 4100 ms, group 5900/2350 ms; cancellation and ownership checks passed
+move C: -> D:
+10k wheel us: 7676
+Wheel edits, migration cancellation, copy, existing, restart, recovery, draft and move passed
+Keyboard toggle, shared modifier, clone, delete and move passed
+Overlap toggle, move, clone, remove and sweep passed
+10k rows, full to simplified command (ms): 17.24 25.25 23.18 18.9 18.23 29.03
+DPI 144
+Keyboard focus, Enter and Space OK
+SC_MINIMIZE and SC_RESTORE passed
+fresh launch and remembered exit OK
+pin x20 and hit tests OK
+cross-directory activation OK
+point preview, pick and cancellation OK
+event and group editing OK
+Keyboard notice: cancel, confirm, persistence OK
+stop before prompt, cancel and exit 执行中 OK
+stop before prompt, cancel and exit 倒计时 OK
+stop before prompt, cancel and exit 录制中 OK
+4 recording sessions, re-record and append OK
+ar=False ap=False 执行中 OK
+ar=False ap=False 录制中 OK
+ar=False ap=True 执行中 OK
+ar=False ap=True 录制中 OK
+ar=True ap=False 执行中 OK
+ar=True ap=False 录制中 OK
+ar=True ap=True 执行中 OK
+ar=True ap=True 录制中 OK
+group manual minimize, exit during playback OK
+concurrent launch OK
+tray unavailable, dialog MacroTool
+Portable first: activation, directory isolation, mouse-only start/stop passed (unpackaged)
+Unpacked first: activation, directory isolation, mouse-only start/stop passed (unpackaged)
+Application 0.9.5 / Store 1.0.5.0 x64
+ItsukiUesugi.MacroTool
+CN=36E14AFA-A741-4A37-933A-C17E5789CDCA
+Itsuki Uesugi
+EXE SHA256 cec2d9f181b280731a9d9539f77f6fd14ac14010be686e342b3d0df0edc62dd5
+MSIX SHA256 2e62cc4db6c1549a9a0002fdc649aa1f1259896ba30f9462a9d95852e5b0b34e
+third_party/nlohmann/LICENSE.MIT
+third_party/octicons/LICENSE
+third_party/fluent/LICENSE
+LICENSE
+third_party/nlohmann/Apache-2.0.txt
+NOTICE.txt
+MacroTool.exe
+Assets/StoreLogo.png
+Assets/Square44x44Logo.png
+Assets/Square150x150Logo.png
+AppxManifest.xml
+AppxBlockMap.xml
+[Content_Types].xml

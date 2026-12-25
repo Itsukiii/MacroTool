@@ -4,7 +4,8 @@
 #include <dwmapi.h>
 #include "engine.h"
 #include "dialogs.h"
-#include "store.h"
+#include "restart.h"
+#include "clicker.h"
 #include "data_root.h"
 #include <roapi.h>
 #include <shobjidl.h>
@@ -76,7 +77,7 @@ wstring num(double x){
 wstring readText(HWND h){
     wstring s(GetWindowTextLengthW(h)+1,L'\0');s.resize(GetWindowTextW(h,s.data(),(int)s.size()));return s;
 }
-enum Cmd {Settings=1,Pin,Minimize,Close,Events,Groups,Sidebar,New,Copy,Delete,Up,Down,Record,Redo,Append,AddEvent,Pause,Save,Full,Add,Edit,Clone,Earlier,Later,Clear,Play,Mode,Unit,Speeds,Capture,Select=100,Row=200,Locate,Remove,SplitA,SplitB,ScrollA,ScrollB};
+enum Cmd {Settings=1,Pin,Minimize,Close,Events,Groups,Sidebar,New,Copy,Delete,Up,Down,Record,Redo,Append,AddEvent,Pause,Save,Full,Add,Edit,Clone,Earlier,Later,Clear,Play,Mode,Unit,Speeds,Capture,ClickTab=90,ClickStart=31,ClickBind,ClickClear,Select=100,Row=200,Locate,Remove,SplitA,SplitB,ScrollA,ScrollB};
 enum Field {Search,Name,Hrs,Mins,Secs,Millis,Jitter,Speed,Delay,Count,Duration,Fields};
 struct Hit {Box rect;int cmd,index;bool enabled;};
 struct App:Canvas {
@@ -86,7 +87,7 @@ struct App:Canvas {
     bool side=true,group=false,dirty=false,loading=false,modal=false,exiting=false,inTray=false,autoMin=false,programSize=false;
     bool started=false,painted=false,settling=false;
     int hover=-1,pressed=-1,drag=-1;
-    enum State{Idle,Recording,Playing} state=Idle;
+    enum State{Idle,Recording,Playing,Clicking} state=Idle;
     vector<Hit> hits;
     vector<int> visible;
     vector<Span> spans;
@@ -98,6 +99,8 @@ struct App:Canvas {
     vector<wstring> estimates;
     Box listBox{},tableBox{};
     Store store;
+    Location location;
+    bool switched=false;
     Engine engine;
     J draft,oldDraft;
     bool oldDirty=false;
@@ -149,8 +152,8 @@ struct App:Canvas {
     void defer(){if(started&&!exiting)SetTimer(h,2,450,nullptr);}
     struct Modal {
         App& a;
-        Modal(App& a):a(a){a.stopMotion();clearPreview();a.modal=true;a.engine.mute(true);}
-        ~Modal(){a.engine.mute(false);a.modal=false;}
+        Modal(App& a):a(a){a.stopMotion();clearPreview();a.modal=true;a.trigger.enable(false);a.engine.mute(true);}
+        ~Modal(){if(!a.switched)a.engine.mute(false);a.modal=false;a.enableTrigger();}
     };
     int ask(wstring s,UINT type=MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2){
         Modal m(*this);return confirm(h,s,type);
@@ -178,6 +181,8 @@ struct App:Canvas {
         }
         return result;
     }
+    #include "click_ui.inc"
+    #include "click_app.inc"
     void controls(){
         for(int i=0;i<Fields;i++){
             input[i]=CreateWindowExW(0,L"EDIT",nullptr,WS_CHILD|WS_TABSTOP|ES_AUTOHSCROLL|(i>=Hrs?ES_CENTER:0),
@@ -193,6 +198,8 @@ struct App:Canvas {
         clearHover();
         RECT r; GetClientRect(h,&r); W=dip(r.right);H=dip(r.bottom);
         if(!started||IsIconic(h))return;
+        clickLayout();
+        if(clickPage){for(auto e:input)ShowWindow(e,SW_HIDE);refresh();return;}
         int a=side?clamp(left,224,max(224,W-694)):0;
         int x=side?a+24:14;
         int b=clamp(middle,202,max(202,W-x-460)),d=x+b+10;
@@ -400,7 +407,9 @@ struct App:Canvas {
     int menu(initializer_list<const wchar_t*> names){
         HMENU m=CreatePopupMenu();int id=0;for(auto v:names)AppendMenuW(m,MF_STRING,++id,v);
         POINT pt{120,120};GetCursorPos(&pt);SetForegroundWindow(h);
+        if(state==Idle)trigger.enable(false);
         int result=TrackPopupMenu(m,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,h,nullptr);
+        if(state==Idle)enableTrigger();
         DestroyMenu(m);PostMessage(h,WM_NULL,0,0);return result;
     }
     void setPin(bool on){
@@ -423,7 +432,91 @@ struct App:Canvas {
         SetWindowPos(h,nullptr,target.left,target.top,target.right-target.left,target.bottom-target.top,SWP_NOZORDER|SWP_NOACTIVATE);
         positioning=false;
     }
+
+    static filesystem::path chooseDirectory(HWND owner){
+        Microsoft::WRL::ComPtr<IFileOpenDialog> picker;
+        Microsoft::WRL::ComPtr<IShellItem> item;
+        if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&picker))))
+            throw runtime_error("无法创建系统目录选择器");
+        picker->SetTitle(L"选择数据目录");
+        picker->SetOptions(FOS_PICKFOLDERS|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST|FOS_DONTADDTORECENT);
+        auto hr=picker->Show(owner);
+        if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return {};
+        PWSTR path=nullptr;
+        if(FAILED(hr)||FAILED(picker->GetResult(&item))||FAILED(item->GetDisplayName(SIGDN_FILESYSPATH,&path)))
+            throw runtime_error("无法读取所选目录");
+        filesystem::path result(path);CoTaskMemFree(path);return result;
+    }
+    bool openData(){
+        location.base=DataRoot::current(&location.packaged);
+        for(;;){
+            try{location.open(store);return true;}
+            catch(exception& e){
+                int action=recoverDirectory(wide(e.what()));
+                if(action<=0)return false;
+                if(action==1)continue;
+                try{
+                    auto p=action==3?location.base:chooseDirectory(nullptr);
+                    if(p.empty())continue;
+                    auto target=location.probe(p,nullptr);
+                    if(confirmDirectory(nullptr,L"",p.wstring(),target.existing,false,
+                                         target.path==location.base,target.events,target.chains)==1)
+                        location.activate(target,nullptr,false);
+                }catch(exception& ex){confirm(nullptr,wide(ex.what()),MB_OK);}
+            }
+        }
+    }
+    void settingsDialog(){
+        Modal modalGuard(*this);
+        auto apply=[&](const J& data)->wstring{
+            if(click.conflicts(data.at("hotkeys")))return L"与连点器触发键冲突";
+            auto e=engine.bind(data.at("hotkeys"));if(!e.empty())return e;
+            try{store.saveSettings(data);}catch(exception& ex){engine.bind(store.settings["hotkeys"]);return wide(ex.what());}
+            return {};
+        };
+        auto changeRoot=[&](HWND owner,bool restoreDefault,const J& data){
+            if(state!=Idle||exiting)return false;
+            auto p=restoreDefault?location.base:chooseDirectory(owner);
+            if(p.empty())return false;
+            auto target=location.probe(p,&store);
+            if(target.path.empty())return false;
+            auto old=store.root().wstring();
+            auto askSave=[&](const wchar_t* text){return confirm(owner,text,MB_YESNOCANCEL|MB_ICONQUESTION|MB_DEFBUTTON3);};
+            int draftChoice=dirty?askSave(group?L"事件组有未保存的修改。":L"事件有未保存的修改。"):IDNO;
+            if(draftChoice==IDCANCEL)return false;
+            int prefsChoice=data!=store.settings?askSave(L"设置有未保存的修改。"):IDNO;
+            if(prefsChoice==IDCANCEL)return false;
+            if(!target.existing&&draftChoice==IDYES&&!uid)++(group?target.chains:target.events);
+            int mode=confirmDirectory(owner,old,target.path.wstring(),target.existing,target.allowMove,
+                                      target.path==location.base,target.events,target.chains);
+            if(mode<=0)return false;
+            if(draftChoice==IDYES)save();
+            if(prefsChoice==IDYES){
+                J edited=store.settings;
+                edited["hotkeys"]=data.at("hotkeys");
+                for(auto key:{"auto_record","auto_play","floating","close"})edited["ui"][key]=data.at("ui").at(key);
+                auto error=apply(edited);
+                if(!error.empty()){confirm(owner,error,MB_OK);return false;}
+            }
+            clickFlush();if(clickPending)throw runtime_error("连点配置保存失败，未切换");
+            persist();
+            bool restarting=false;
+            location.handoff=[&]{return restarting=Restart::launch(h,location.packaged,pageIndex());};
+            exiting=true;
+            bool complete;
+            try{complete=location.activate(target,&store,mode==2);}
+            catch(...){location.handoff={};exiting=false;throw;}
+            location.handoff={};switched=true;
+            if(!restarting)confirm(owner,L"目录已切换，但无法自动重启。请手动重新打开 MacroTool。",MB_OK);
+            if(!complete&&confirm(owner,L"已切换到新位置，原位置仍有部分数据。\n选择“继续”查看原位置。",MB_YESNO)==IDYES)
+                ShellExecuteW(owner,L"open",old.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+            return true;
+        };
+        preferences(h,store.root().wstring(),store.settings,location.custom,location.packaged,changeRoot,apply);
+    }
+
     void persist(){
+        if(switched)return;
         KillTimer(h,2);
         rememberNormal();
         ui()["geometry"]={normal.x,normal.y,normal.width,normal.height};
@@ -437,20 +530,28 @@ struct App:Canvas {
         if(cmd==Close){close(false);return;}
         if(cmd==Minimize){autoMin=false;SendMessageW(h,WM_SYSCOMMAND,SC_MINIMIZE,0);return;}
         if(cmd==Pin){setPin(!ui()["pin"].get<bool>());return;}
+        if(cmd>=ClickStart&&cmd<90){clickAction(cmd,i);return;}
+        if(cmd==ClickTab&&state==Idle){showClick(true);return;}
         if(cmd==Sidebar){side=!side;sideStart=motion();layout();return;}
         if(state!=Idle){
             if((state==Playing&&cmd==Play)||(state==Recording&&cmd==Record))stop();
             return;
         }
+        if(clickPage&&cmd!=Settings&&cmd!=Events&&cmd!=Groups){
+            if(!fromHotkey)return;
+            showClick(false);
+        }
         switch(cmd){
-        case Events:case Groups:if(group!=(cmd==Groups)&&protect()){slideFrom=slidePosition;switchPage(cmd==Groups);slideStart=motion();}break;
+        case Events:case Groups:{
+            bool change=group!=(cmd==Groups);
+            if(change&&!protect())break;
+            if(clickPage)showClick(false);
+            if(change){slideFrom=slidePosition;switchPage(cmd==Groups);slideStart=motion();}break;
+        }
         case Settings:{
-            Modal m(*this);
-            preferences(h,store.root().wstring(),store.settings,[&](const J& data)->wstring{
-                auto e=engine.bind(data.at("hotkeys"));if(!e.empty())return e;
-                try{store.saveSettings(data);}catch(exception& ex){engine.bind(store.settings["hotkeys"]);return wide(ex.what());}
-                return {};
-            });refresh();break;
+            clickFlush();KillTimer(h,2);settingsDialog();
+            if(switched){if(inTray)Shell_NotifyIconW(NIM_DELETE,&ni);trigger.reset();engine.shutdown();DestroyWindow(h);return;}
+            refresh();break;
         }
         case Select:{
             auto id=items().at(i)["id"].get<Id>();if(id!=uid&&protect())load(id);break;
@@ -489,7 +590,7 @@ struct App:Canvas {
         case Remove:{if(expandShared(i))break;auto s=span(i);change(s.start,s.end,J::array());break;}
         case Row:sel=i;rawSel=span(i).start;refresh();break;
         case Locate:{
-            auto s=span(i);int n=s.start;
+            auto s=span(i);int n=s.wheel>=0?s.wheel:s.start;
             if(s.kind=="drag"||s.kind=="endpoints"||s.kind=="move"){
                 sel=i;rawSel=s.start;int c=options(Locate,{L"预览起点",L"预览终点"});if(!c)break;if(c==2)n=s.end-1;
             }
@@ -518,7 +619,7 @@ struct App:Canvas {
 
     Microsoft::WRL::ComPtr<ITaskbarList3> recordingIndicator;
     void trayText(){
-        auto title=state==Recording?L"MacroTool · 录制中":state==Playing?L"MacroTool · 执行中":L"MacroTool";
+        auto title=state==Clicking?L"MacroTool · 连点中":state==Recording?L"MacroTool · 录制中":state==Playing?L"MacroTool · 执行中":L"MacroTool";
         if(state==Recording&&!bar){
             if(SUCCEEDED(CoCreateInstance(CLSID_TaskbarList,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&recordingIndicator))) && SUCCEEDED(recordingIndicator->HrInit())){
                 recordingIndicator->SetProgressValue(h,1,1);
@@ -546,6 +647,7 @@ struct App:Canvas {
     }
     void stopForClose(){
         autoMin=false;
+        if(state==Clicking)stopClick();
         if(state==Playing){
             auto p=engine.endPlay();
             finish();status=L"已停止";
@@ -555,6 +657,7 @@ struct App:Canvas {
     }
     void close(bool direct){
         if(exiting||modal)return;
+        endCapture();clickFlush();
         if(!direct){
             auto pref=ui()["close"];bool remember=false;
             int c=pref=="exit"?2:pref=="tray"?1:0;
@@ -577,15 +680,16 @@ struct App:Canvas {
             stopForClose();
             if(dirty&&(inTray||IsIconic(h)))restore();
             if(!protect()){exiting=false;return;}
-            try{persist();}catch(exception& e){
+            try{if(clickPending)throw runtime_error("连点配置未能保存");persist();}catch(exception& e){
                 if(ask(wide(e.what())+L"\n放弃本次设置变更并退出？")!=IDYES){exiting=false;return;}
             }
         }catch(...){exiting=false;restore();throw;}
         if(inTray)Shell_NotifyIconW(NIM_DELETE,&ni);
-        engine.shutdown();DestroyWindow(h);
+        trigger.reset();engine.shutdown();DestroyWindow(h);
     }
     static LRESULT CALLBACK barProc(HWND b,UINT msg,WPARAM wp,LPARAM lp){
         auto a=(App*)GetWindowLongPtrW(b,GWLP_USERDATA);
+        if(msg>=WM_MOUSEFIRST&&msg<=WM_MOUSELAST&&GetMessageExtraInfo()==0x4D54494E)return 0;
         if(msg==WM_NCCREATE){a=(App*)((CREATESTRUCT*)lp)->lpCreateParams;SetWindowLongPtrW(b,GWLP_USERDATA,(LONG_PTR)a);}
         if(a){
             RECT rc;GetClientRect(b,&rc);int edge=rc.right-MulDiv(66,GetDpiForWindow(b),96);
@@ -609,7 +713,10 @@ struct App:Canvas {
                     cv.rt->Clear(D2D1::ColorF(panel));
                     int width=MulDiv(rc.right,96,dpi),height=MulDiv(rc.bottom,96,dpi);
                     cv.icon({8,0,24,height},a->state==Recording?Icon::Record:Icon::Play,a->state==Recording?danger:gold);
-                    cv.text({38,0,width-114,height},a->status,white);
+                    auto line=a->status;
+                    if(a->state==Clicking&&!a->stats.preparing)line=wstring(ClickConfig::names[a->click.button])+L"   "+
+                        to_wstring(a->stats.count)+L" 次    "+clickNumber(a->stats.cps)+L" CPS    "+clickTime(a->stats.elapsed);
+                    cv.text({38,0,width-114,height},line,white);
                     Box stop{width-70,5,65,height-10};cv.fill(stop,0xbc4544,6);
                     cv.labelIcon(stop,Icon::Stop,L"停止",white);
                     if(FAILED(cv.rt->EndDraw()))cv.reset();
@@ -629,7 +736,8 @@ struct App:Canvas {
                 scan(store.lib["events"][eventMap[s["event_id"]]]["actions"]);
         }
         MONITORINFO mi{sizeof(mi)};GetMonitorInfoW(MonitorFromWindow(h,MONITOR_DEFAULTTONEAREST),&mi);
-        int w=px(408),height=px(40);
+        if(state==Clicking){POINT p;if(GetCursorPos(&p))points.push_back(p);}
+        int w=px(state==Clicking?480:408),height=px(40);
         for(int y=mi.rcWork.top+12;y+height<mi.rcWork.bottom;y+=height+4)
           for(int x=mi.rcWork.right-12-w;x>mi.rcWork.left;x-=w+4){
             RECT r{x-2,y-2,x+w+2,y+height+2};
@@ -645,19 +753,20 @@ struct App:Canvas {
     void finish(){
         KillTimer(h,1);
         if(bar){DestroyWindow(bar);bar=nullptr;}
-        state=Idle;settling=false;trayText();layout();
+        state=Idle;settling=false;enableTrigger();trayText();layout();
         if(autoMin&&!exiting&&!inTray&&IsIconic(h))restore();
         autoMin=false;
     }
     void record(int cmd){
         auto& cfg=store.settings;
-        if(cfg["capture"]["keyboard"]==true && (!cfg.contains("keyboard_notice_v1") || cfg.at("keyboard_notice_v1")!=true)){
+        if(cfg["capture"]["keyboard"]==true && (location.noticeRequired || !cfg.contains("keyboard_notice_v1") || cfg.at("keyboard_notice_v1")!=true)){
             if(inTray||IsIconic(h))restore();
             Modal notice(*this);
             if(!confirmKeyboardRecording(h))return;
             auto prefs=store.settings;
             prefs["keyboard_notice_v1"]=true;
             store.saveSettings(move(prefs));
+            location.acknowledged();
         }
         if(group){if(!protect())return;switchPage(false);}
         if(cmd==Record&&!protect())return;
@@ -668,6 +777,7 @@ struct App:Canvas {
         try{
             if(inTray&&!ui()["floating"].get<bool>())restore();
             showBar(false);
+            trigger.enable(false);
             engine.record(store.settings["capture"]);
         }catch(...){finish();throw;}
         state=Recording;
@@ -685,6 +795,7 @@ struct App:Canvas {
         status=L"准备执行";
         try{
             showBar(true);mini("auto_play");
+            trigger.enable(false);
             engine.play(draft,events,fromHotkey);
         }catch(...){finish();throw;}
         state=Playing;layout();trayText();SetTimer(h,1,30,nullptr);
@@ -697,6 +808,7 @@ struct App:Canvas {
         dirty=true;
     }
     void stop(){
+        if(state==Clicking){stopClick();return;}
         if(state==Playing){engine.stop();settling=true;return;}
         if(state!=Recording||settling)return;
         settling=true;
@@ -712,6 +824,7 @@ struct App:Canvas {
         if(!err.empty())warn(err);
     }
     void tick(){
+        if(state==Clicking){updateClick();return;}
         if(modal||settling&&state==Recording)return;
         if(state==Recording){
             ingest(engine.drain());
@@ -748,7 +861,7 @@ struct App:Canvas {
         clearHover();
         if(frameTimer)KillTimer(h,3);
         frameTimer=false;sideStart=slideStart=checkStart=0;
-        checkIndex=-1;slidePosition=float(group);refresh();
+        checkIndex=-1;slidePosition=float(pageIndex());refresh();
     }
     void animate(){
         frameTime=nowMs();
@@ -765,10 +878,10 @@ struct App:Canvas {
             if(amount(checkStart,140)>=1){checkIndex=-1;checkStart=0;}
         }
         if(slideStart){
-            invalidate({14,42,234,42});
+            invalidate({14,42,350,42});
             if(amount(slideStart,175)>=1)slideStart=0;
         }
-        if(!hoverStart&&!sideStart&&!checkStart&&!slideStart){
+        if(!clickAnimate()&&!hoverStart&&!sideStart&&!checkStart&&!slideStart){
             KillTimer(h,3);frameTimer=false;
         }
     }
@@ -929,6 +1042,31 @@ struct App:Canvas {
     void rowText(Box b,Span s){
         auto& a=rows()[s.start];
         auto type=a["type"].get<string>();
+        if(s.wheel>=0){
+            const auto& sample=rows()[s.wheel];
+            auto horizontal=sample.value("horizontal",false);
+            icon({b.x,b.y,23,b.h},s.delta>0?Icon::Up:Icon::Down,gold,18,horizontal?90.f:0.f);
+            b.x+=32;b.w-=32;
+            auto count=to_wstring(abs(double(s.delta))/WHEEL_DELTA);
+            while(count.back()==L'0')count.pop_back();
+            if(count.back()==L'.')count.pop_back();
+            count+=L" 格";
+            auto pos=to_wstring(sample["x"].get<int>())+L", "+to_wstring(sample["y"].get<int>());
+            auto time=num(s.elapsed/1000.)+L" ms";
+            int cw=int(count.size())*8+22,tw=int(time.size())*8+14;
+            int title=b.w>=310||s.value.size()>4?138:86;
+            if(b.w>=310)cw=max(cw,76);
+            if(b.w<title+cw+tw)tw=0;
+            int gap=min(title,max(20,b.w-cw-tw));
+            text({b.x,b.y,gap,b.h},s.value,white);
+            text({b.x+gap,b.y,cw,b.h},count,white);
+            if(b.w-gap-cw-tw>72)text({b.x+gap+cw,b.y,b.w-gap-cw-tw,b.h},pos,muted,3);
+            if(tw){
+                fonts[2]->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+                rt->DrawText(time.data(),UINT(time.size()),fonts[2],b.rect(),color(muted));
+            }
+            return;
+        }
         Icon sym=type=="pause"||type=="wait"?Icon::Clock:group?Icon::Event:a.contains("vk")?Icon::Keyboard:
             type=="move"?Icon::Move:Icon::Mouse;
         bool wait=type=="wait"||type=="pause";
@@ -1048,7 +1186,7 @@ struct App:Canvas {
                 if(heat())fill(q,mix(0x353639,cmd==Remove?0x573335:0x454649,heat()),5);
                 icon(q,glyph,!idle?dim:heat()?(cmd==Remove?danger:white):muted,16);
             };
-            if(!group&&a.contains("x"))toolIcon(Locate,x+w-70,Icon::Target);
+            if(!group&&(a.contains("x")||s.wheel>=0))toolIcon(Locate,x+w-70,Icon::Target);
             toolIcon(Remove,x+w-39,Icon::Trash);
         }
         scroll(tableBox,n,34,top,ScrollB);
@@ -1071,24 +1209,25 @@ struct App:Canvas {
         text({52,3,111,39},L"MacroTool",white,1);
         bool live=state!=Idle;
         fill({159,12,1,22},0x414246,0);
-        unsigned accent=state==Recording?danger:state==Playing||dirty?gold:0x87ceaa;
+        unsigned accent=state==Recording?danger:state==Playing||state==Clicking||(!clickPage&&dirty)?gold:0x87ceaa;
         rt->FillEllipse(D2D1::Ellipse({178,23},3.3f,3.3f),color(accent));
         text({190,4,W-390,38},status,live?accent:muted);
         button({W-170,6,38,34},Settings,Icon::Settings,L"",state==Idle);
         button({W-128,6,38,34},Pin,Icon::Settings,L"");
         button({W-86,6,38,34},Minimize,Icon::Min,L"");
         button({W-44,6,38,34},Close,Icon::Close,L"");
-        for(int k:{0,1}){
-            Box b{14+k*116,46,110,34};hit(b,k?Groups:Events,0,!live);
+        for(int k:{0,1,2}){
+            Box b{14+k*116,46,110,34};hit(b,k==2?ClickTab:k?Groups:Events,0,!live);
             if(heat())fill(b,mix(dark,panel,heat()),6);
-            labelIcon(b,k?Icon::Group:Icon::List,k?L"事件组":L"事件列表",k==int(group)?white:muted,4);
+            labelIcon(b,k==2?Icon::Mouse:k?Icon::Group:Icon::List,k==2?L"连点器":k?L"事件组":L"事件列表",k==pageIndex()?white:muted,4);
         }
         float remaining=1-amount(slideStart,175);
-        slidePosition=float(group)+(slideFrom-float(group))*remaining*remaining;
+        slidePosition=float(pageIndex())+(slideFrom-float(pageIndex()))*remaining*remaining;
         float line=28+116*slidePosition;
         rt->FillRoundedRectangle(D2D1::RoundedRect({line,79,line+82,82},1.5f,1.5f),color(gold));
-        button({W-124,46,110,34},Sidebar,Icon::Sliders,L"运行配置",true,side?4:0);
+        if(!clickPage)button({W-124,46,110,34},Sidebar,Icon::Sliders,L"运行配置",true,side?4:0);
         if(header)hits.swap(previous);
+        else if(clickPage)drawClick();
         else{
             if(side)config();
             drawList();drawTable();
@@ -1117,6 +1256,8 @@ struct App:Canvas {
     HWND keyTarget{};
     int focusCommand=0,focusItem=0;
     wstring keyLabel(int cmd,int index){
+        if(cmd==ClickTab)return L"连点器";
+        if(cmd>=ClickStart&&cmd<90)return clickLabel(cmd,index);
         static const wchar_t* names[]={L"",L"设置",L"置顶",L"最小化",L"关闭",L"事件列表",L"事件组",L"运行配置",
             L"新建",L"复制",L"删除",L"上移",L"下移",L"开始录制",L"重新录制",L"追加录制",L"添加事件",L"插入暂停",
             L"保存",L"切换简化视图",L"添加动作",L"编辑",L"复制所选项 (Ctrl+D)",L"前移",L"后移",L"清空",L"执行",
@@ -1143,6 +1284,7 @@ struct App:Canvas {
         refresh();
     }
     void tab(bool backwards){
+        if(clickPage){clickTab(backwards);return;}
         UpdateWindow(h);
         vector<int> order;
         // Negative entries are native edit fields.
@@ -1166,6 +1308,7 @@ struct App:Canvas {
         else keyFocus(next);
     }
     bool keyboard(WPARAM key){
+        if(clickKey(key))return true;
         if(GetFocus()!=keyTarget||!byKey)return false;
         if(key==VK_ESCAPE){byKey=false;SetFocus(h);return true;}
         if(focus<0||focus>=int(hits.size()))return false;
@@ -1241,6 +1384,7 @@ struct App:Canvas {
         if(v.cmd==ScrollA||v.cmd==ScrollB)pointer(WM_MOUSEMOVE,x,y);
     }
     LRESULT handle(UINT m,WPARAM w,LPARAM l){
+        if(m>=WM_MOUSEFIRST&&m<=WM_MOUSELAST&&GetMessageExtraInfo()==0x4D54494E)return 0;
         if(m==taskbar&&inTray){if(!Shell_NotifyIconW(NIM_ADD,&ni))restore();return 0;}
         switch(m){
         case WM_SETTINGCHANGE:{
@@ -1286,15 +1430,20 @@ struct App:Canvas {
             HDC dc=m==WM_PAINT?BeginPaint(h,&ps):(HDC)w;
             if(m==WM_PAINT&&ps.rcPaint.bottom<=px(85)&&!hits.empty()){
                 rc.bottom=px(85);
-                if(ps.rcPaint.right<=px(252))rc.right=px(252);
+                if(ps.rcPaint.right<=px(370))rc.right=px(370);
             }
-            try{paint(dc,rc);}catch(...){if(m==WM_PAINT)EndPaint(h,&ps);throw;}
+            try{if(m!=WM_PAINT||!paintClickPart(dc,ps.rcPaint))paint(dc,rc);}catch(...){if(m==WM_PAINT)EndPaint(h,&ps);throw;}
             if(m==WM_PAINT)EndPaint(h,&ps);return 0;
         }
         case WM_CTLCOLOREDIT:case WM_CTLCOLORSTATIC:{
             HDC dc=(HDC)w;SetBkColor(dc,RGB(53,54,57));SetTextColor(dc,RGB(238,238,238));return (LRESULT)editBrush;
         }
         case WM_COMMAND:
+            if(started&&state==Idle&&!modal&&!listening&&boundClick.vk&&!boundClick.mouse()&&!boundClick.mods&&LOWORD(w)!=2000){
+                if(HIWORD(w)==EN_SETFOCUS)trigger.enable(false);
+                if(HIWORD(w)==EN_KILLFOCUS)enableTrigger();
+            }
+            if(LOWORD(w)>=clickEditId){clickChanged(LOWORD(w),HIWORD(w));return 0;}
             if((HWND)l==keyTarget&&HIWORD(w)==BN_CLICKED){keyboard(VK_SPACE);return 0;}
             if(HIWORD(w)==EN_SETFOCUS||HIWORD(w)==EN_KILLFOCUS){refresh();InvalidateRect((HWND)l,nullptr,TRUE);}
             if(started&&!loading&&state==Idle&&HIWORD(w)==EN_CHANGE){
@@ -1303,7 +1452,7 @@ struct App:Canvas {
                 else if(id==Name){draft["name"]=utf8(readText(input[id]));dirty=true;status=L"未保存";refresh();}
                 else if(id>0&&id<Fields)changed();
             }return 0;
-        case WM_ACTIVATE:if(LOWORD(w)==WA_INACTIVE)stopMotion();break;
+        case WM_ACTIVATE:if(LOWORD(w)==WA_INACTIVE){endCapture();stopMotion();}break;
         case WM_SHOWWINDOW:if(!w)stopMotion();break;
         case WM_MOUSELEAVE:over(-1);return 0;
         case WM_SETFOCUS:case WM_KILLFOCUS:refresh();break;
@@ -1311,6 +1460,7 @@ struct App:Canvas {
         case WM_MOUSEMOVE:case WM_LBUTTONDBLCLK:case WM_LBUTTONDOWN:case WM_LBUTTONUP:
             pointer(m,dip(GET_X_LPARAM(l)),dip(GET_Y_LPARAM(l)));return 0;
         case WM_MOUSEWHEEL:{
+            if(clickPage)return 0;
             clearHover();
             POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(h,&p);
             int x=dip(p.x),n=GET_WHEEL_DELTA_WPARAM(w)>0?-3:3;
@@ -1319,6 +1469,7 @@ struct App:Canvas {
             return 0;
         }
         case WM_KEYDOWN:
+            if(clickPage)return 0;
             if(side&&(w==VK_NEXT||w==VK_PRIOR)){configTop+=(w==VK_NEXT?1:-1)*(H-200);layout();return 0;}
             if(state==Idle&&sel>=0){
                 if(w=='D'&&(GetKeyState(VK_CONTROL)&0x8000)&&!(l&(1LL<<30)))action(Clone);
@@ -1326,17 +1477,23 @@ struct App:Canvas {
                 if(w==VK_RETURN)action(Edit);
                 if(w==VK_UP||w==VK_DOWN){sel=clamp(sel+(w==VK_UP?-1:1),0,count()-1);rawSel=span(sel).start;reveal();}
             }return 0;
-        case WM_HOTKEY:if(!modal&&state==Idle&&(w==1||w==2))action(engine.hotkey(w)?Record:Play,0,true);return 0;
+        case ClickDone:if(state==Clicking&&!clicker.snapshot().running)stopClick();return 0;
+        case ClickEdge:
+            if(!boundClick.vk||w!=trigger.generation||modal||exiting||listening)return 0;
+            if(l){if(holdSession&&state==Clicking)stopClick();}
+            else if(state==Idle||state==Clicking)clickAction(ClickStart,0,true);
+            return 0;
+        case WM_HOTKEY:if(!listening&&!modal&&state==Idle&&(w==1||w==2))action(engine.hotkey(w)?Record:Play,0,true);return 0;
         case WM_APP+41:if(state==Recording)stop();return 0;
         case WM_APP+42:if(!modal)stop();return 0;
         case WM_TIMER:
             if(w==1)tick();
-            if(w==2)persist();if(w==3)animate();return 0;
+            if(w==2)persist();if(w==3)animate();if(w==4)clickFlush();return 0;
         case RestoreMsg:restore();return 0;
         case TrayMsg:
             if(l==WM_LBUTTONDBLCLK)restore();
             if(l==WM_RBUTTONUP){
-                int c=state==Recording?menu({L"显示主窗口",L"退出程序",L"停止录制"}):menu({L"显示主窗口",L"退出程序"});
+                int c=state==Clicking?menu({L"显示主窗口",L"退出程序",L"停止连点"}):state==Recording?menu({L"显示主窗口",L"退出程序",L"停止录制"}):menu({L"显示主窗口",L"退出程序"});
                 if(c==3)stop();
                 if(c==1)restore();if(c==2)close(true);
             }return 0;
@@ -1354,8 +1511,8 @@ struct App:Canvas {
         if(a)try{return a->handle(m,w,l);}catch(exception& ex){a->warn(wide(ex.what()));return 0;}
         return DefWindowProcW(h,m,w,l);
     }
-    int runApp(Instance& instance){
-        store.load(DataRoot::current());mark("load");
+    int runApp(Instance& instance,const Restart& restart){
+        if(!openData())return 0;mark("load");
         auto& pref=ui();
         if(pref["library_id"]!=store.lib["library_id"]){
             pref["library_id"]=store.lib["library_id"];pref["events"]=pref["chains"]=nullptr;
@@ -1370,6 +1527,7 @@ struct App:Canvas {
             auto& g=pref["geometry"];
             normal={g[0],g[1],g[2],g[3]};
         }
+        if(restart.tab>=0){defaults=false;normal=Geometry::capture(restart.rect,screenDpi(MonitorFromRect(&restart.rect,MONITOR_DEFAULTTONEAREST)));}
         auto monitor=normal.monitor();
         auto work=Geometry::work(monitor);
         dpi=screenDpi(monitor);
@@ -1394,15 +1552,19 @@ struct App:Canvas {
         BOOL enabled=FALSE;
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0);animations=enabled;
         BOOL yes=TRUE;DwmSetWindowAttribute(h,20,&yes,sizeof(yes));
-        controls();
+        controls();click=store.click;clickInit();
         ni.hWnd=h;ni.uID=1;ni.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP;ni.uCallbackMessage=TrayMsg;ni.hIcon=wc.hIcon;updateIcons();
         trayText();engine.init(h);auto issues=engine.bind(store.settings["hotkeys"]);
-        started=true;switchPage(pref["page"]=="chains");setPin(pref["pin"]);instance.listen(h);
+        started=true;switchPage(restart.tab==1||(restart.tab!=0&&pref["page"]=="chains"));if(restart.tab==2)showClick(true);setPin(pref["pin"]);instance.listen(h);
         mark("controls");ShowWindow(h,SW_SHOW);UpdateWindow(h);
+        if(restart.tab>=0)SetForegroundWindow(h);
+        initTrigger();clickReset();layout();
         if(!issues.empty()||!store.warnings.empty())warn(issues+store.warnings);
         MSG msg;
         while(GetMessageW(&msg,nullptr,0,0)>0){
-            if(msg.message==WM_KEYDOWN&&msg.wParam=='S'&&(GetKeyState(VK_CONTROL)&0x8000)&&state==Idle){
+            if(captureTrigger(msg))continue;
+            if(state==Clicking&&msg.message>=WM_MOUSEFIRST&&msg.message<=WM_MOUSELAST&&GetMessageExtraInfo()==0x4D54494E)continue;
+            if(!clickPage&&msg.message==WM_KEYDOWN&&msg.wParam=='S'&&(GetKeyState(VK_CONTROL)&0x8000)&&state==Idle){
                 try{action(Save);}catch(exception& e){warn(wide(e.what()));}continue;
             }
             if(msg.message==WM_KEYDOWN&&msg.wParam==VK_TAB){
@@ -1421,15 +1583,16 @@ struct App:Canvas {
         DeleteObject(font);DeleteObject(editBrush);return 0;
     }
 };
-int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
+int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR args,int){
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     int code=0;
     if(FAILED(RoInitialize(RO_INIT_SINGLETHREADED))){MessageBoxW(nullptr,L"无法初始化 Windows 运行时",L"MacroTool",MB_ICONERROR);return 1;}
     try{
         Instance instance;
-        if(instance.first()){
+        Restart restart;
+        if(restart.receive(args)&&instance.first()){
             mark("instance");INITCOMMONCONTROLSEX c{sizeof(c),ICC_STANDARD_CLASSES|ICC_WIN95_CLASSES};InitCommonControlsEx(&c);
-            App app;code=app.runApp(instance);
+            App app;code=app.runApp(instance,restart);
         }
     }catch(exception& e){MessageBoxW(nullptr,wide(e.what()).c_str(),L"MacroTool",MB_ICONERROR);code=1;}
     RoUninitialize();return code;

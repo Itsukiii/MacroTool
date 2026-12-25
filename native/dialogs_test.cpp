@@ -1,5 +1,6 @@
 #include "dialogs.h"
 #include <cassert>
+#include <chrono>
 #include <iostream>
 
 int main(){
@@ -92,6 +93,46 @@ int main(){
     assert(check({k,w,w,w,u,d('B'),uKey('B')}).size()==2);
     assert(check({ctrl,shift,release,off})[0].value==L"Ctrl + Shift");
     assert(check({ctrl,release,shift,off}).size()==2);
+
+    auto wheel=[](int delta,int x=1,bool h=false)->J{
+        return {{"type","wheel"},{"x",x},{"y",2},{"delta",delta},{"horizontal",h}};
+    };
+    J v=wheel(-120),pos=wheel(30),small={{"type","move"},{"x",9},{"y",-6}};
+    J series={w,v,delay(32000),v,delay(28000),v,delay(41000),v,w};
+    auto scroll=check(series);
+    assert(scroll.size()==3&&scroll[1].start==1&&scroll[1].end==8&&scroll[1].elapsed==101000&&scroll[1].delta==-480);
+    assert(describe(series,scroll[1]).find(L"向下滚动　4 格")!=std::wstring::npos);
+    J fractional={pos,delay(250000),small,delay(250000),pos};
+    auto pairWheel=check(fractional);
+    assert(pairWheel.size()==1&&describe(fractional,pairWheel[0]).find(L"0.5 格")!=std::wstring::npos);
+    assert(check({v,w,shortWait,v}).size()==4);
+    assert(check({v,v,move,w,v}).size()==4);
+    assert(check({v,wheel(-60,9),wheel(-60,10)}).size()==2);
+    assert(check({v,pos,wheel(0),pos,wheel(30,1,true)}).size()==5);
+    for(int sign:{-1,1}){
+        auto row=wheel(sign*120,5,true);
+        assert(check({row,row})[0].value==(sign>0?L"向右滚动":L"向左滚动"));
+    }
+    for(int vk:{VK_CONTROL,VK_LCONTROL,VK_RCONTROL}){
+        auto zoom=check({d(vk),w,pos,w,pos,w,uKey(vk)});
+        assert(zoom.size()==1&&zoom[0].wheel==2&&zoom[0].elapsed==1500000&&zoom[0].value==L"Ctrl + 向上滚动");
+    }
+    auto shared=check({ctrl,v,v,w,pos,pos,d('A'),uKey('A'),release});
+    assert(shared.size()==7&&shared[1].delta==-240&&shared[3].delta==60);
+    for(size_t i=0;i+1<shared.size();++i)assert(shared[i].linked);
+    assert(check({v,a,v,b,v}).size()==5&&check({v,d('X'),uKey('X'),v}).size()==3);
+    auto changed=check({v,ctrl,v,release,v});
+    assert(changed.size()==3&&changed[1].wheel==2);
+    assert(editAction(nullptr,series,scroll[1])=="full");
+    J restored=J::array();
+    for(auto& span:scroll)restored.insert(restored.end(),series.begin()+span.start,series.begin()+span.end);
+    assert(restored.dump()==series.dump());
+    J largeWheel=J::array();
+    for(int i=0;i<10000;++i)largeWheel.push_back(v);
+    auto start=std::chrono::steady_clock::now();
+    auto compactWheel=summarize(largeWheel);
+    assert(compactWheel.size()==1&&compactWheel.front().delta==-1200000);
+    std::cout<<"10k wheel us: "<<std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-start).count()<<"\n";
     J pad=J::array();
     for(int v:{VK_NUMPAD1,VK_ADD,VK_SUBTRACT,VK_MULTIPLY,VK_DIVIDE,VK_DECIMAL,VK_NUMPAD0,VK_RETURN}){pad.push_back(d(v));pad.push_back(uKey(v));}
     auto calc=check(pad);assert(calc.size()==2&&calc[0].value==L"1+-*/.0");

@@ -25,6 +25,13 @@ public static class UI {
     [DllImport("user32")] static extern int GetDpiForWindow(H h);
     [DllImport("user32")] static extern bool PrintWindow(H h,H dc,int flags);
     [DllImport("user32")] static extern bool SetWindowPos(H h,H z,int x,int y,int w,int b,int options);
+    public static H folderEdit;
+    public static bool SetFolder(H picker,string path){
+        folderEdit=FindWindowEx(picker,H.Zero,"Edit",null);
+        return folderEdit!=H.Zero && SendMessageW(folderEdit,12,H.Zero,path)!=H.Zero;
+    }
+    [DllImport("user32",CharSet=CharSet.Unicode)] static extern H FindWindowEx(H parent,H after,string cls,string name);
+    public static bool Visible(H h,int id){return IsWindowVisible(GetDlgItem(h,id));}
     [DllImport("user32")] static extern H GetDlgItem(H h,int id);
     public static void FocusKey(int key) {
         GuiInfo info=new GuiInfo(); int id;
@@ -259,6 +266,18 @@ public static class UI {
         PostMessage(c,245,0,0);
         Thread.Sleep(150);
     }
+    // A disabled segment still needs its own centered label. Hit tests alone
+    // cannot detect two labels painted into the first slot.
+    static void CheckTriggerLabels(Bitmap bmp,bool narrow){
+        foreach(int center in narrow ? new[]{613,796} : new[]{797,1037}){
+            int y=narrow ? 212 : 351;
+            int pixels=0;
+            for(int row=Px(y-12);row<Px(y+12);row++)
+                for(int col=Px(center-20);col<Px(center+20);col++)
+                    if(bmp.GetPixel(col,row).G>85)++pixels;
+            if(pixels<15)throw new Exception("Missing trigger label near "+center+", "+y);
+        }
+    }
     public static void Shot(H h,string name){
         Thread.Sleep(230);
         Rect r;
@@ -269,6 +288,8 @@ public static class UI {
                 try{if(!PrintWindow(h,dc,1))throw new Exception("PrintWindow failed");}
                 finally{g.ReleaseHdc(dc);}
             }
+            if(name=="click-default"||name=="click-low"||name=="click-unbound-small"||name=="click-custom")
+                CheckTriggerLabels(bmp,name=="click-unbound-small");
             bmp.Save(folder+"\\"+name+".png",System.Drawing.Imaging.ImageFormat.Png);
         }
     }
@@ -295,8 +316,7 @@ public static class UI {
         // Preserve both captures at their original pixel dimensions, with no resizing.
         using(var a=new Bitmap(System.IO.Path.Combine(folder,"before",name+".png")))
         using(var b=new Bitmap(System.IO.Path.Combine(folder,name+".png"))){
-            if(a.Size!=b.Size)throw new Exception("Size differs for "+name+" "+a.Size+" "+b.Size);
-            using(var pair=new Bitmap(a.Width*2+16,a.Height)){
+            using(var pair=new Bitmap(a.Width+b.Width+16,Math.Max(a.Height,b.Height))){
                 using(var g=Graphics.FromImage(pair)){
                     g.Clear(Color.FromArgb(18,18,18));
                     g.DrawImageUnscaled(a,0,0);

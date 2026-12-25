@@ -1,5 +1,5 @@
 ﻿# Run in a separate PowerShell process on an isolated Windows test desktop.
-param([string]$Exe="build/x64/MacroTool.exe",[switch]$SkipMetrics,[switch]$Record,[switch]$MixedOnly,[switch]$GeometryOnly,[switch]$ScreensOnly,[string]$UnpackedExe)
+param([string]$Exe="build/x64/MacroTool.exe",[switch]$ClickOnly,[switch]$PickerOnly,[switch]$SkipMetrics,[switch]$Record,[switch]$MixedOnly,[switch]$GeometryOnly,[switch]$ScreensOnly,[string]$UnpackedExe)
 $ErrorActionPreference="Stop"
 if(Get-Process -Name MacroTool -ErrorAction SilentlyContinue) { throw "MacroTool already running" }
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
@@ -14,7 +14,12 @@ $primary=Join-Path $tmp.FullName "主 实例"
 $second=Join-Path $tmp.FullName "副本"
 $enc=[Text.UTF8Encoding]::new($false)
 function SaveJson($f,$v) { [IO.File]::WriteAllText($f, (ConvertTo-Json -InputObject $v -Depth 50),$enc) }
-function ReadJson($f) { ConvertFrom-Json ([IO.File]::ReadAllText($f)) }
+function ReadJson($f) {
+ for($i=0;;$i++){
+   try { return ConvertFrom-Json ([IO.File]::ReadAllText($f)) }
+   catch [IO.IOException] { if($i -ge 15){throw};Start-Sleep -Milliseconds 20 }
+ }
+}
 function Require($ok,$title) { if (!$ok){throw $title} }
 function Wait-Document($path,$field,$expected) {
  $timer=[Diagnostics.Stopwatch]::StartNew()
@@ -53,6 +58,200 @@ function Dialog {
  Require ($d -ne [IntPtr]::Zero) "missing dialog"
  $d
 }
+function Wait-Successor($directory) {
+ $old=$proc.Id
+ $file=Join-Path $directory 'MacroTool.exe'
+ $deadline=[DateTime]::UtcNow.AddSeconds(8)
+ do {
+   $children=@(Get-Process MacroTool -ErrorAction SilentlyContinue|Where-Object {$_.Path -eq $file -and $_.Id -ne $old})
+   if($children.Count -eq 1){break}
+   Start-Sleep -Milliseconds 50
+ }while([DateTime]::UtcNow -lt $deadline)
+ Require ($children.Count -eq 1) 'expected one restart'
+ $script:proc=$children[0];$null=$proc.Handle;[UI]::pid=$proc.Id
+ [UI]::main=[UI]::Wait("MacroTool.Main",5000)
+ Require ([UI]::main -ne [IntPtr]::Zero) 'restart window missing'
+ Start-Sleep -Milliseconds 200
+ Require ([UI]::Title([UI]::main) -eq 'MacroTool') 'successor must be idle'
+ "Restart $old -> $($proc.Id), idle, $([UI]::Geometry())"
+}
+function Test-ClickPage {
+ $dir=Join-Path $tmp.FullName 'Click'
+ New-Item -Type Directory $dir|Out-Null
+ Copy-Item $exePath "$dir/MacroTool.exe"
+ StartCheck $dir
+ [UI]::Resize(1198,780)
+ [UI]::Edit([UI]::main,1001,'未保存的事件')
+ [UI]::Click(290,62)
+ Require ([UI]::Read([UI]::main,2100) -eq '100') 'defaults'
+ [UI]::Shot([UI]::main,'click-default')
+ [UI]::Resize(903,460)
+ [UI]::Shot([UI]::main,'click-unbound-small')
+ [UI]::Resize(1198,780)
+ [UI]::Click(60,62)
+ Require ([UI]::Read([UI]::main,1001) -eq '未保存的事件') 'event draft'
+ [UI]::Click(290,62)
+ [UI]::Click(900,224)
+ [UI]::Shot([UI]::main,'click-listen')
+ $null=[UI]::PostMessage([UI]::main,256,27,1)
+ Start-Sleep -Milliseconds 130
+ [UI]::Click(90,406)
+ [UI]::Click(260,518)
+ [UI]::Click(1030,360)
+ Require (!(ReadJson "$dir/config/autoclicker.json").pressed_mode) "unbound trigger mode changed"
+ [UI]::Click(820,518)
+ [UI]::Edit([UI]::main,2104,'10')
+ [UI]::Edit([UI]::main,2103,'16')
+ [UI]::Click(900,224)
+ $null=[UI]::PostMessage([UI]::main,523,65536,0)
+ Start-Sleep -Milliseconds 260
+ [UI]::Click(1030,360)
+ [UI]::Click(764,406)
+ [UI]::Shot([UI]::main,'click-custom')
+ [UI]::Edit([UI]::main,2101,'240')
+ [UI]::Shot([UI]::main,'click-error')
+ [UI]::Edit([UI]::main,2101,'80')
+ [UI]::Resize(903,460)
+ [UI]::Shot([UI]::main,'click-small')
+ [UI]::Resize(1360,878)
+ [UI]::Shot([UI]::main,'click-large')
+ [UI]::Resize(1198,780)
+ [UI]::Click(60,62)
+ $file="$dir/config/autoclicker.json"
+ $c=ReadJson $file
+ "Click settings $($c|ConvertTo-Json -Compress)"
+ Require ($c.random -and $c.manual -and $c.hold_ms -eq 16 -and $c.low_ms -eq 80 -and $c.count -eq 10 -and $c.limit -eq 1 -and $c.vk -eq 5 -and $c.pressed_mode -and $c.block) 'click settings'
+ [UI]::Click(290,62)
+ [UI]::Click(1110,224)
+ [UI]::Click(760,360)
+ Require ((ReadJson $file).pressed_mode -and (ReadJson $file).vk -eq 0) "cleared trigger mode changed"
+ [UI]::Click(260,518)
+ [UI]::Edit([UI]::main,2103,'0')
+ [UI]::Edit([UI]::main,2101,'9')
+ [UI]::Shot([UI]::main,'click-low')
+ Post 16;[UI]::Button((Dialog),21);[UI]::Button((Dialog),7)
+ Require ($proc.WaitForExit(5000)) 'click exit'
+ StartCheck $dir
+ [UI]::Click(290,62)
+ Require ([UI]::Read([UI]::main,2101) -eq '9' -and (ReadJson $file).vk -eq 0) 'click persistence'
+ Post 16;[UI]::Button((Dialog),21)
+ Require ($proc.WaitForExit(5000)) 'click exit after reopening'
+ 'Clicker page configuration, draft, capture, clear and restart OK'
+}
+
+function Test-PhaseSeven {
+ $default=Join-Path $tmp.FullName 'MacroTool 示例数据\迁移演示\便携程序\MacroTool 0.10.0'
+ $dir=Join-Path $tmp.FullName 'MacroTool 示例数据\独立工作区\办公自动化\我的事件库'
+ New-Item -ItemType Directory $default | Out-Null
+ Write-DemoLibrary $dir
+ Copy-Item -LiteralPath $exePath -Destination "$default/MacroTool.exe"
+ $cfg=ReadJson "$dir/settings.json"
+ $cfg.ui.close='exit'
+ SaveJson "$dir/settings.json" $cfg
+ $path="$dir/config/macros/101.json"
+ $event=ReadJson $path
+ function Wheel([int]$delta,$h=$false) { @{type='wheel';delta=$delta;x=812;y=456;horizontal=$h} }
+ function Gap($us) { @{type='wait';duration_us=$us} }
+ $event.name='滚轮操作'
+ $event.actions=@(
+    @{type='key_down';vk=162;scan=29;extended=$false}
+    Gap 10000; Wheel 120; Gap 34000; Wheel 120; Gap 20000
+    @{type='key_up';vk=162;scan=29;extended=$false}
+    Gap 900000
+    Wheel -120; Gap 32000; Wheel -120; Gap 28000; Wheel -120; Gap 41000; Wheel -120
+    Gap 650000; Wheel 30; Gap 73000; Wheel 30
+    Gap 820000; Wheel 120 $true; Gap 59000; Wheel 240 $true
+    Gap 610000; Wheel -60 $true; Gap 77000; Wheel -120 $true
+ )
+ SaveJson $path $event
+ $id=(ReadJson "$dir/config/library.json").library_id
+ SaveJson "$default/data-location.json" @{version=1;path=$dir;library_id=$id}
+ StartCheck $default
+ [UI]::Resize(1198,780)
+ [UI]::Shot([UI]::main,'wheel')
+ [UI]::Click(-300,193)
+ [UI]::Shot([UI]::main,'wheel-full')
+ [UI]::Click(-300,193)
+ function SavedWheel {
+    [UI]::Click(-55,154)
+    $null=[UI]::Sync([UI]::main,0,0)
+    (ReadJson $path).actions
+ }
+ $rows=@(SavedWheel)
+ function CompareWheel($expected){
+    $actual=@(SavedWheel)
+    Require ($actual.Length -eq $expected.Length) "wheel count $($actual.Length) / $($expected.Length)"
+    for($i=0;$i -lt $actual.Length;$i++){
+        foreach($key in $expected[$i].psobject.Properties.Name){Require ($actual[$i].$key -ceq $expected[$i].$key) "wheel mapping $i $key"}
+    }
+ }
+ [UI]::Click(811,235);[UI]::Click(-366,193)
+ CompareWheel ($rows[0..6]+$rows)
+ [UI]::Click(-51,235)
+ CompareWheel $rows
+ [UI]::Click(811,235);[UI]::Click(-106,193)
+ CompareWheel (@($rows[7])+$rows[0..6]+$rows[8..($rows.Length-1)])
+ [UI]::Click(290,62);[UI]::Edit([UI]::main,2100,"137")
+ [UI]::Click(-151,20);$d=Dialog
+ [UI]::Shot($d,'custom')
+ [UI]::Button($d,90);$m=Dialog
+ Require ([UI]::Read($m,1) -eq '复制并切换') 'copy initial'
+ [UI]::Shot($m,'copy')
+ [UI]::Button($m,22)
+ Require ([UI]::Read($m,1) -eq '移动并切换') 'move label'
+ [UI]::Shot($m,'move')
+ [UI]::Button($m,2)
+ Require (!(Test-Path "$default/settings.json")) 'cancel wrote data'
+ [UI]::Button($d,90);$m=Dialog
+ Require ([UI]::Read($m,1) -eq '复制并切换') 'copy reset'
+ [UI]::Button($m,1)
+ Require ($proc.WaitForExit(5000) -and !(Test-Path "$default/data-location.json")) 'switch exit'
+ Require ((ReadJson "$default/config/library.json").library_id -eq $id -and (Test-Path $path)) 'copy'
+ Wait-Successor $default
+ Require ([UI]::Visible([UI]::main,2100) -and [UI]::Read([UI]::main,2100) -eq "137" -and (ReadJson "$default/config/autoclicker.json").interval_ms -eq 137) "restart tab and click config"
+ CloseCheck
+ SaveJson "$default/data-location.json" @{version=1;path=$dir;library_id=$id}
+ StartCheck $default
+ [UI]::Click(-151,20);$d=Dialog
+ [UI]::Button($d,90);$m=Dialog
+ Require ([UI]::Read($m,1) -eq '使用已有数据') 'existing'
+ [UI]::Shot($m,'existing')
+ [UI]::Button($m,1)
+ Require ($proc.WaitForExit(5000)) 'adopt exit'
+ Wait-Successor $default
+ CloseCheck
+ SaveJson "$default/data-location.json" @{version=1;path="$dir/offline";library_id=$id}
+ $script:proc=Launch $default
+ [UI]::pid=$proc.Id
+ $recovery=Dialog
+ Require ([UI]::Read($recovery,91) -eq "重新选择") "recovery dialog"
+ [UI]::Shot($recovery,'recovery')
+ [UI]::Button($recovery,90);[UI]::Button((Dialog),1)
+ [UI]::main=[UI]::Wait("MacroTool.Main",5000)
+ Require ([UI]::main -ne [IntPtr]::Zero -and !(Test-Path "$dir/offline")) "recovery created missing root"
+ CloseCheck
+ $moved=Join-Path $tmp.FullName "迁回默认"
+ New-Item -ItemType Directory $moved | Out-Null
+ Copy-Item $exePath "$moved/MacroTool.exe"
+ SaveJson "$moved/data-location.json" @{version=1;path=$dir;library_id=$id}
+ StartCheck $moved
+ [UI]::Resize(1198,780)
+ [UI]::Edit([UI]::main,1001,"迁移前草稿")
+ [UI]::Click(-151,20);$d=Dialog
+ [UI]::Button($d,90);[UI]::Button((Dialog),2)
+ Require ([UI]::Read([UI]::main,1001) -eq "迁移前草稿") "lost draft"
+ [UI]::Button($d,90);[UI]::Button((Dialog),6)
+ $m=Dialog
+ Require ([UI]::Read($m,1) -eq "复制并切换") "no migration after draft"
+ [UI]::Button($m,22);[UI]::Button($m,1)
+ Require ($proc.WaitForExit(5000) -and !(Test-Path $path) -and (Test-Path $dir)) "move source cleanup"
+ Wait-Successor $moved
+ Require ((ReadJson "$moved/config/autoclicker.json").interval_ms -eq 137 -and !(Test-Path "$dir/config/autoclicker.json")) "move click config"
+ Require ([UI]::Read([UI]::main,1001) -eq "迁移前草稿") "unsaved draft was not transferred"
+ CloseCheck
+ 'Wheel edits, migration cancellation, copy, existing, restart, recovery, draft and move passed'
+}
+
 function Test-Keyboard {
  $dir=Join-Path $tmp.FullName '键盘简化'
  Write-DemoLibrary $dir
@@ -330,6 +529,46 @@ try {
    Copy-Item -LiteralPath $exePath -Destination (Join-Path $dir "MacroTool.exe")
  }
  $prefs=Join-Path $primary "settings.json"
+ if($PickerOnly){
+   $second=(New-Item -ItemType Directory -Path "$tmp/External").FullName
+   Write-DemoLibrary $primary
+   $cfg=ReadJson "$primary/settings.json"
+   $cfg.ui.close=$null
+   SaveJson "$primary/settings.json" $cfg
+   StartCheck
+   [UI]::Resize(1198,780)
+   [UI]::Click(290,62);[UI]::Edit([UI]::main,2100,"175")
+   [UI]::Click(-151,20);$d=Dialog
+   [UI]::Button($d,91);Start-Sleep -Milliseconds 1100;$p=Dialog
+   Require ([UI]::Title($p) -eq '选择数据目录') ("picker unavailable "+[UI]::Title($p))
+   Require ([UI]::SetFolder($p,$second)) "edit"
+   $null=[UI]::PostMessage([UI]::folderEdit,256,13,1);$null=[UI]::PostMessage([UI]::folderEdit,257,13,1)
+   Start-Sleep -Milliseconds 600;$m=Dialog
+   if($m -eq $p){[UI]::Button($p,1);Start-Sleep -Milliseconds 600;$m=Dialog}
+   Require ([UI]::Read($m,1) -eq '复制并切换') ("copy "+[UI]::Title($m))
+   [UI]::Button($m,1)
+   Require ($proc.WaitForExit(5000)) 'old window'
+   Wait-Successor $primary
+   Require ((ReadJson "$primary/data-location.json").path -eq $second -and (ReadJson "$second/config/autoclicker.json").interval_ms -eq 175) "locator"
+   Require ([UI]::Visible([UI]::main,2100)) "tab"
+   'Custom folder picker, copy to external from default, ask preference, locator and tab OK'
+   [UI]::Edit([UI]::main,2100,'244')
+   1..5|ForEach-Object { foreach($x in 58,171,290,171,58,290){[UI]::Click($x,62)} }
+   Require ([UI]::Visible([UI]::main,2100)) 'rapid'
+   [UI]::Click(-151,20);$d=Dialog
+   [UI]::Button($d,90)
+   for($k=0;$k -lt 30 -and [UI]::Find('#32770') -eq $d;$k++){Start-Sleep -Milliseconds 50}
+   $m=Dialog
+   Require ([UI]::Read($m,1) -eq '使用已有数据') ("existing "+[UI]::Title($m)+" "+[UI]::Read($m,1))
+   [UI]::Button($m,1)
+   Require ($proc.WaitForExit(5000)) 'old window'
+   Wait-Successor $primary
+   Require ([UI]::Read([UI]::main,2100) -eq "175" -and (ReadJson "$second/config/autoclicker.json").interval_ms -eq 244) "unmixed"
+   '30 tab changes, separate edits, restore default without overwriting OK'
+   Post 16;[UI]::Button((Dialog),21)
+   Require ($proc.WaitForExit(5000)) 'exit'
+   return
+ }
  if($UnpackedExe){
    # Two ordinary processes. Unpacking does not confer MSIX identity.
    $other=(Resolve-Path -LiteralPath $UnpackedExe).Path
@@ -455,6 +694,9 @@ try {
    CloseCheck
    return
  }
+ Test-ClickPage
+ Test-PhaseSeven
+ if($ClickOnly){return}
  Test-Keyboard
  Test-Shots
  if ($ScreensOnly) { return }

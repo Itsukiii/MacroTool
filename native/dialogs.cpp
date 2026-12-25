@@ -220,12 +220,50 @@ bool displaced(const J& a,const J& b,int tx,int ty){
     return std::abs(a.at("x").get<TimeUS>()-b.at("x").get<TimeUS>())>tx ||
            std::abs(a.at("y").get<TimeUS>()-b.at("y").get<TimeUS>())>ty;
 }
+
+constexpr TimeUS wheelGapUs=500'000;
+constexpr int wheelRadius=8;
+
+Span wheelRun(const J& rows,int first,int mods){
+    const auto& a=rows[first];
+    const bool horizontal=a.value("horizontal",false);
+    const int delta=a.at("delta");
+    Span s{first,first+1,{}};
+    if(!delta)return s;
+    TimeUS gap=0;
+    long long total=delta;
+    for(int j=first+1;j<int(rows.size());++j){
+        const auto& r=rows[j];
+        const auto& t=r.at("type");
+        if(t=="wait"){
+            gap+=r.at("duration_us").get<TimeUS>();
+            if(gap>wheelGapUs)break;
+            continue;
+        }
+        if((t!="move"&&t!="wheel")||displaced(a,r,wheelRadius,wheelRadius))break;
+        if(t=="move")continue;
+        int d=r.at("delta");
+        if(!d||(d>0)!=(delta>0)||r.value("horizontal",false)!=horizontal)break;
+        total+=d;s.elapsed+=gap;gap=0;s.end=j+1;
+    }
+    if(s.end==first+1&&!mods)return s;
+    s.kind="scroll";s.wheel=first;s.delta=total;
+    if(mods)s.value=modLabel(mods)+L" + ";
+    s.value+=horizontal?(delta>0?L"向右滚动":L"向左滚动"):(delta>0?L"向上滚动":L"向下滚动");
+    return s;
+}
+int skipWaits(const J& rows,int i){
+    while(i<int(rows.size())&&rows[i].at("type")=="wait")++i;
+    return i;
+}
+
 } // namespace
 
 std::vector<Span> summarize(const J& rows) {
     std::vector<Span> out;
     Keys keys{rows,out};
     std::set<string> held;
+    std::map<string,int> modifiers;
     const int n=int(rows.size()), dx=GetSystemMetrics(SM_CXDOUBLECLK)/2,dy=GetSystemMetrics(SM_CYDOUBLECLK)/2;
     const auto limit=1000LL*GetDoubleClickTime();
     for(int i=0;i<n;){
@@ -234,6 +272,17 @@ std::vector<Span> summarize(const J& rows) {
         if(t=="down"||t=="key_down"){
             auto id=inputId(a);
             if(held.empty()&&t=="key_down"){
+                if(modifier(a.at("vk"))==Ctrl){
+                    int first=skipWaits(rows,i+1);
+                    if(first<n&&rows[first].at("type")=="wheel"){
+                        auto s=wheelRun(rows,first,Ctrl);
+                        int up=skipWaits(rows,s.end);
+                        if(s.wheel>=0&&up<n&&rows[up].at("type")=="key_up"&&inputId(rows[up])==id){
+                            s.start=i;s.end=up+1;s.elapsed=duration(rows,i,s.end);
+                            out.push_back(std::move(s));i=up+1;continue;
+                        }
+                    }
+                }
                 int end=keys.block(i);
                 if(end>i){i=end;continue;}
             }
@@ -271,8 +320,15 @@ std::vector<Span> summarize(const J& rows) {
                     continue;
                 }
             }
+            if(t=="key_down")if(int m=modifier(a.at("vk")))modifiers[id]=m;
             held.insert(id);
-        }else if(t=="key_up"||t=="up")held.erase(inputId(a));
+        }else if(t=="key_up"||t=="up"){
+            auto id=inputId(a);held.erase(id);modifiers.erase(id);
+        }else if(t=="wheel"){
+            int mods=0;for(auto& [id,flag]:modifiers)mods|=flag;
+            auto s=wheelRun(rows,i,mods);
+            s.linked=mods&&s.end<n;i=s.end;out.push_back(std::move(s));continue;
+        }
         else if(t=="move"&&held.empty()){
             int end=i+1;
             for(int j=i+1;j<n;++j){
@@ -283,7 +339,7 @@ std::vector<Span> summarize(const J& rows) {
             i=end;
             continue;
         }
-        out.push_back({i,i+1,""});
+        out.push_back({i,i+1,"",{},0,!modifiers.empty()&&i+1<n});
         ++i;
     }
     for(auto& s:out){
@@ -296,6 +352,14 @@ std::vector<Span> summarize(const J& rows) {
 wstring describe(const J& rows,const Span& s){
     const J& a=rows[s.start];
     const string& kind=s.kind.empty()?a.at("type").get_ref<const string&>():s.kind;
+    if(s.wheel>=0){
+        const auto& sample=rows[s.wheel];
+        auto count=to_wstring(std::abs(double(s.delta))/WHEEL_DELTA);
+        while(count.back()==L'0')count.pop_back();
+        if(count.back()==L'.')count.pop_back();
+        return s.value+L"　"+count+L" 格　"+to_wstring(sample.at("x").get<int>())+L", "+
+            to_wstring(sample.at("y").get<int>())+L"　"+millis(s.elapsed)+L" ms";
+    }
     if(!s.value.empty()){
         wstring label=s.kind=="text"?L"连续输入":s.kind=="chord"?L"组合键":s.kind=="long"?L"长按":L"按键";
         return label+L"　"+s.value+(s.kind=="text"?L"　美式键位":L"")+L"　"+millis(s.elapsed)+L" ms";
@@ -520,7 +584,7 @@ namespace {
 constexpr COLORREF BG=RGB(41,42,45), FIELD=RGB(53,54,57);
 enum Control {Main=10, Clear1, Play, Clear2, Floating, AutoRecord, AutoPlay, Behavior, Folder, Github,
               Tray, ExitApp, Remember, InputX, InputY, SelectPoint, Mouse, Physical, Wheel, Delta, Delay, Hold, Gap,
-              Search, Choices, Unit, Privacy=99, Extra=100};
+              Search, Choices, Unit, RestoreDir=90, ChangeDir, Privacy=99, Extra=100};
 void openPrivacy(HWND owner){
     constexpr auto url=L"https://macrotool.itsuki.world/privacy-zh";
     if(INT_PTR(ShellExecuteW(owner,L"open",url,nullptr,nullptr,SW_SHOWNORMAL))<=32)
@@ -556,7 +620,7 @@ TimeUS decimal(wstring s,int places,TimeUS lo,TimeUS hi){
 }
 
 struct Form {
-    enum Role { Caption, Edit, Button, Check, Combo, Heading, Subtle, List, Message };
+    enum Role { Caption, Edit, Button, Check, Combo, Heading, Subtle, List, Warning, Message };
     struct Part {
         Box box{};
         Role role=Caption;
@@ -786,6 +850,7 @@ struct Form {
             auto ink=primary?0x241b10:white;
             switch(p.role){
             case Heading:cv.text(b,value,white,1);return;
+            case Warning:cv.text(b,value,0xffb36b,2);return;
             case Subtle:cv.text(b,value,muted,2);return;
             case Caption:cv.text(b,value);return;
             case Combo:
@@ -809,6 +874,7 @@ struct Form {
                     cv.icon({shift,0,22,ht},icon,white,id==Github?20:18);
                     cv.text({shift+27,0,w-shift-31,ht},value,ink);
                 }else{
+                    if(!IsWindowEnabled(c))ink=0x858688;
                     if(key&&value==L"未设置")ink=muted;
                     if(warn)ink=mix(white,0xffc9c5,glow);
                     cv.text({6,0,w-12,ht},value,listening?gold:ink,primary?4:0,true);
@@ -1098,6 +1164,8 @@ struct StepForm final:Form{
 
 
 struct PrefForm final:Form{
+    bool custom=false,packaged=false;
+    ChangeDirectoryFn change;
     J data;
     std::function<wstring(const J&)> apply;
     J& hot(int id){return data["hotkeys"][id==Main?"record":"play"];}
@@ -1115,7 +1183,7 @@ struct PrefForm final:Form{
     }
 
     void init()override{
-        width=498;height=493;
+        width=498;height=577;
         label(L"快捷键",20,8,180,-1,Heading);
         for(int id:{Main,Play}){
             int y=id==Main?44:84;
@@ -1132,28 +1200,38 @@ struct PrefForm final:Form{
         label(L"关闭方式",20,244,120);
         const wchar_t* opts[]={L"每次询问",L"最小化至托盘",L"直接退出"};
         combo(Behavior,144,244,334,opts,3,ui["close"]=="tray"?1:ui["close"]=="exit"?2:0);
-        label(L"数据位置",20,294,112);
-        label(L"config\\library.json",144,286,193,-1,Subtle,22);
-        label(L"settings.json",144,308,193,-1,Subtle,22);
-        button(Folder,L"打开数据目录",346,294,132);
-        label(L"MacroTool",80,354,104,-1,Heading,26);
-        label(MT_VERSION,190,355,68,-1,Subtle,26);
-        label(L"Itsuki",80,380,215,-1,Subtle,24);
-        button(Privacy,L"隐私政策",264,363,96,34);
-        HWND link=button(Github,L"GitHub",370,363,108,34);
+        label(L"数据目录",20,288,88,-1,Heading);
+        label(custom?L"自定义":L"默认",110,288,98,-1,Subtle);
+        auto compact=root.size()>45?root.substr(0,18)+L" … "+root.substr(root.size()-22):root;
+        HWND path=label(compact,20,321,458,-1,Caption,24);
+        SetWindowLongPtrW(path,GWL_STYLE,GetWindowLongPtrW(path,GWL_STYLE)|SS_NOTIFY);
+        label(custom?L"设置、事件和事件组保存在此处。保留的旧副本不会同步更新。":
+              packaged?L"卸载或重置会清除默认数据。如需保留，请选择应用目录外的文件夹。":
+                       L"设置、事件和事件组默认保存在程序所在的文件夹。",20,346,458,-1,Subtle,24);
+        button(Folder,L"打开数据目录",20,380,154);
+        button(ChangeDir,L"更改目录…",184,380,144);
+        EnableWindow(button(RestoreDir,L"恢复默认",338,380,140),custom);
+        label(L"MacroTool",80,438,104,-1,Heading,26);
+        label(MT_VERSION,190,439,68,-1,Subtle,26);
+        label(L"Itsuki",80,464,168,-1,Subtle,24);
+        button(Privacy,L"隐私政策",264,447,96,34);
+        HWND link=button(Github,L"GitHub",370,447,108,34);
         HWND tip=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP,
             0,0,0,0,h,nullptr,GetModuleHandleW(nullptr),nullptr);
         TOOLINFOW ti{sizeof(ti)};
         ti.hwnd=h;ti.uFlags=TTF_IDISHWND|TTF_SUBCLASS;ti.uId=UINT_PTR(link);
         ti.lpszText=const_cast<wchar_t*>(url);
         SendMessageW(tip,TTM_ADDTOOLW,0,LPARAM(&ti));
-        footer(444,L"应用");
+        ti.uId=UINT_PTR(path);ti.lpszText=root.data();
+        SendMessageW(tip,TTM_SETMAXTIPWIDTH,0,px(480));
+        SendMessageW(tip,TTM_ADDTOOLW,0,LPARAM(&ti));
+        footer(528,L"应用");
     }
     wstring root;
     const wchar_t* url=L"https://github.com/Itsukiii/MacroTool";
     void paint()override{
-        for(int y:{130,236,343})cv.fill({20,y,width-40,1},0x3c3d40,0);
-        cv.icon({20,355,46,48},Icon::Tree,0xf0f0f0,44);
+        for(int y:{130,236,282,427})cv.fill({20,y,width-40,1},0x3c3d40,0);
+        cv.icon({20,439,46,48},Icon::Tree,0xf0f0f0,44);
     }
 
     bool capture(int id,UINT vk,LPARAM)override{
@@ -1173,13 +1251,14 @@ struct PrefForm final:Form{
             if(INT_PTR(ShellExecuteW(h,L"open",id==Github?url:root.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)
                 alert(h,L"无法打开，请检查文件夹或默认浏览器。");
         }
-        if(id!=IDOK)return;
+        if(id!=IDOK&&id!=ChangeDir&&id!=RestoreDir)return;
         auto& ui=data["ui"];
         ui["auto_record"]=checked(AutoRecord);
         ui["auto_play"]=checked(AutoPlay);
         ui["floating"]=checked(Floating);
         int option=sel(Behavior);
         ui["close"]=option==0?J(nullptr):J(option==1?"tray":"exit");
+        if(id!=IDOK){if(change(h,id==RestoreDir,data))EndDialog(h,1);return;}
         auto err=apply(data);
         if(!err.empty())alert(h,err);
         else EndDialog(h,1);
@@ -1214,7 +1293,7 @@ struct ConfirmForm final:Form{
         int mode=type&MB_TYPEMASK;
         bool save=mode==MB_YESNOCANCEL;
         auto title=keyboardNotice?L"键盘录制与隐私":save?L"保存当前修改？":mode==MB_OK?L"需要注意":L"确认操作";
-        if(save)message=L"放弃后，未保存的修改将无法恢复。";
+        if(save)message+=L"\n放弃后，未保存的修改将无法恢复。";
         label(title,20,12,width-40,-1,Heading);
         wstring lines;
         for(wchar_t ch:message){
@@ -1250,7 +1329,7 @@ struct ConfirmForm final:Form{
 
 bool confirmKeyboardRecording(HWND owner){
     ConfirmForm f;f.keyboardNotice=true;f.type=MB_YESNO;
-    f.message=L"录制开始后，即使切换到其他应用，也会记录按键。保存的操作以明文存放在本机，可能还原输入内容。\n\n"
+    f.message=L"录制开始后，即使切换到其他应用，也会记录按键。保存的操作以明文存放在数据目录，可能还原输入内容。\n\n"
               L"输入密码、验证码或支付信息前请停止录制。选择“继续”后，此数据目录将记住你的确认。";
     return f.run(owner,L"MacroTool")==IDYES;
 }
@@ -1296,8 +1375,88 @@ J editStep(HWND owner,const J& step,const J& events){
     f.step=step; f.events=&events; f.pause=step.at("type")=="pause";
     return f.run(owner,f.pause?L"暂停":L"选择事件")?f.result:J(nullptr);
 }
-bool preferences(HWND owner, const std::wstring& directory,J& settings,std::function<wstring(const J&)> apply){
-    PrefForm f;f.root=directory;f.data=settings;f.apply=std::move(apply);
+
+struct MigrateForm final:Form{
+    wstring from,to;
+    bool existing=false,allowMove=false,restore=false;
+    size_t events=0,chains=0;
+    void path(int id,const wchar_t* caption,const wstring& value,int y){
+        label(caption,20,y,66);
+        auto box=edit(id,value,90,y,414);
+        SendMessageW(box,EM_SETREADONLY,TRUE,0);
+        SendMessageW(box,EM_SETSEL,value.size(),value.size());
+        SendMessageW(box,EM_SCROLLCARET,0,0);
+    }
+    void update(){
+        bool copy=checked(Remember);
+        set(IDOK,copy?L"复制并切换":L"移动并切换");
+        set(Extra,copy?L"原数据将保留，之后的修改只保存到新位置。":
+                       L"新位置验证成功后，将删除原位置中已迁移的 MacroTool 数据。");
+        parts.at(item(Extra)).role=copy?Subtle:Warning;
+        InvalidateRect(item(Extra),nullptr,TRUE);
+        InvalidateRect(item(IDOK),nullptr,TRUE);
+    }
+    void init()override{
+        width=524;defaultButton=IDCANCEL;
+        label(to_wstring(events)+L" 个事件   ·   "+to_wstring(chains)+L" 个事件组",20,10,480,-1,Heading);
+        label(existing?L"使用目标库自己的设置和数据。不会合并，也不会自动运行事件。":
+                       L"包含设置、连点配置、事件、事件组、库索引及相关备份。",20,42,484,-1,Subtle,24);
+        int y=80;
+        if(!from.empty()){path(InputX,L"原位置",from,y);y+=42;}
+        path(InputY,L"新位置",to,y);y+=48;
+        if(!existing&&!from.empty()){
+            checkBox(Remember,L"在原位置保留一份数据（推荐）",18,y,470,true);
+            if(!allowMove)EnableWindow(item(Remember),FALSE);
+            y+=30;
+            label(L"",20,y,484,Extra,Subtle,24);y+=30;
+            if(!allowMove){label(L"原位置可能属于其他渠道，仅允许复制。",20,y,484,-1,Subtle,24);y+=26;}
+        }else if(restore){
+            label(existing?L"默认位置的副本可能较旧。如需迁回最新数据，请先移走旧副本。":
+                           L"将初始化默认位置，不会删除外部数据。",20,y,484,-1,Warning,24);y+=30;
+        }
+        if(!from.empty())label(L"切换成功后，MacroTool 将自动重启。",20,y+4,484,-1,Caption,26);
+        footerY=y+(from.empty()?10:46);height=footerY+64;
+        button(IDCANCEL,L"取消",268,footerY+16,92);
+        button(IDOK,existing?L"使用已有数据":L"使用默认目录",370,footerY+16,134);
+        if(item(Remember))update();
+    }
+    void command(int id,int code)override{
+        if(code!=BN_CLICKED)return;
+        if(id==Remember)update();
+        if(id==IDOK)EndDialog(h,item(Remember)&&!checked(Remember)?2:1);
+    }
+};
+
+struct RecoveryForm final:Form{
+    wstring message;
+    void init()override{
+        width=492;height=236;footerY=172;focusDefault=true;
+        label(L"数据目录不可用",20,10,448,-1,Heading);
+        label(L"请检查驱动器和访问权限，或重新选择已有的数据目录。",20,42,452,-1,Subtle,24);
+        add(L"EDIT",Extra,message,{20,78,452,80},Message,ES_READONLY|ES_MULTILINE|WS_VSCROLL|WS_TABSTOP);
+        button(IDCANCEL,L"退出",20,188,76);
+        button(RestoreDir,L"使用默认目录",122,188,132);
+        button(ChangeDir,L"重新选择",264,188,104);
+        button(IDOK,L"重试",378,188,94);
+    }
+    void command(int id,int code)override{
+        if(code==BN_CLICKED&&(id==RestoreDir||id==ChangeDir||id==IDOK))
+            EndDialog(h,id==RestoreDir?3:id==ChangeDir?2:1);
+    }
+};
+int recoverDirectory(const wstring& message){
+    RecoveryForm f;f.message=message;return f.run(nullptr,L"MacroTool");
+}
+int confirmDirectory(HWND owner,const wstring& from,const wstring& to,bool existing,bool allowMove,
+                     bool restore,size_t events,size_t chains){
+    MigrateForm f;f.from=from;f.to=to;f.existing=existing;f.allowMove=allowMove;
+    f.restore=restore;f.events=events;f.chains=chains;
+    return f.run(owner,existing?L"使用已有数据":from.empty()?L"恢复默认":L"迁移数据");
+}
+
+
+bool preferences(HWND owner, const std::wstring& directory,J& settings,bool custom,bool packaged,ChangeDirectoryFn change,std::function<wstring(const J&)> apply){
+    PrefForm f;f.change=std::move(change);f.custom=custom;f.packaged=packaged;f.root=directory;f.data=settings;f.apply=std::move(apply);
     return f.run(owner,L"设置")!=0;
 }
 int askClose(HWND owner,bool& remember){
