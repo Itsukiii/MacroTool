@@ -1,2 +1,0 @@
-Portable first: activation, directory isolation, mouse-only start/stop passed (unpackaged)
-Unpacked first: activation, directory isolation, mouse-only start/stop passed (unpackaged)

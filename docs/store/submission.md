@@ -1,6 +1,6 @@
 # MacroTool · Microsoft Store 提交资料
 
-2026-12-25 候选稿，应用 0.10.0，包 1.1.0.0，简体中文。尚未发布、安装或送审。
+2026-12-25 候选稿，应用 0.10.0，包 1.1.0.0，简体中文。
 
 ## Partner Center
 
@@ -20,7 +20,7 @@
 | 许可 | GPL-3.0-only，https://github.com/Itsukiii/MacroTool/blob/main/LICENSE |
 | 完整对应源码 | https://github.com/Itsukiii/MacroTool/releases/tag/v0.10.0 中的 MacroTool-0.10.0-source.zip |
 
-首次提交 0.9.4 审核期间请勿操作。待首版上架并通过[更新验收](../0.10.0/acceptance.md)后，沿用原产品创建更新。若首版被退回，请先按原因处理。提交前同步[中英文政策稿](privacy-0100.md)，复核匿名访问与源码下载。上述 v0.10.0 地址预留，尚未发布。
+沿用原产品创建更新。提交前请核对[0.10.0 验收报告](../acceptance.md)中的待验证项，确认[中英文政策稿](privacy-0100.md)与线上政策一致，并检查源码下载链接。
 
 ## 商店短描述
 
@@ -41,12 +41,11 @@
 
 ## 截图顺序与图注
 
-1. [事件列表](screenshots/events.png) · 逐步检查录制结果，调整执行参数。
-2. [键盘简化](screenshots/keyboard.png) · 在同一列表查看组合键、连续输入和长按。
-3. [事件组](screenshots/groups.png) · 编排多个事件及其间的等待。
-4. [设置](../phase7/settings.png) · 设置快捷键、悬浮窗和关闭方式，打开本地数据目录或查看隐私政策。
-
-5. [连续滚轮](../phase7/wheel.png) · 逐条保留原始动作，简化视图显示方向、累计格数和耗时。
+1. [事件列表](../README/0.10.0/events.png) · 逐步检查录制结果，调整执行参数。
+2. [键盘简化](../README/0.10.0/keyboard.png) · 在同一列表查看组合键、连续输入和长按。
+3. [事件组](../README/0.10.0/groups.png) · 编排多个事件及其间的等待。
+4. [设置](../README/0.10.0/settings.png) · 设置快捷键、悬浮窗和关闭方式，打开本地数据目录或查看隐私政策。
+5. [连续滚轮](../README/0.10.0/wheel.png) · 逐条保留原始动作，简化视图显示方向、累计格数和耗时。
 
 ## Restricted capability justification
 

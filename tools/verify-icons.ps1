@@ -68,7 +68,8 @@ try{
         $bmp.Dispose();$stream.Dispose()
     }
     foreach($n in 16,20,24,32,40,48,64,96,128,256){if($n -notin $seen){throw "Missing $n"}}
-    $sheet.Save("$PWD/docs/native/icons.png",[Drawing.Imaging.ImageFormat]::Png)
+    $dst=(New-Item -Type Directory -Force build/screenshots).FullName
+    $sheet.Save("$dst/icons.png",[Drawing.Imaging.ImageFormat]::Png)
 }finally{
     $draw.Dispose();$sheet.Dispose();$label.Dispose();$heading.Dispose()
     $null=[IconResource]::FreeLibrary($module)

@@ -6,7 +6,7 @@ Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 Add-Type -ReferencedAssemblies System.Drawing -Path "$PSScriptRoot/verify.cs"
 . "$PSScriptRoot/demo.ps1"
 function SaveJson($f,$v) { [IO.File]::WriteAllText($f, (ConvertTo-Json -InputObject $v -Depth 50),[Text.UTF8Encoding]::new($false)) }
-[UI]::Start((New-Item -Force -Type Directory 'docs/native').FullName)
+[UI]::Start((New-Item -Force -Type Directory 'build/screenshots').FullName)
 $dir=(New-Item -Type Directory "build/profile-$([guid]::NewGuid())").FullName
 Write-DemoLibrary $dir
 Copy-Item -LiteralPath $Exe -Destination $dir

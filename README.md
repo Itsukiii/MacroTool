@@ -1,7 +1,7 @@
 # MacroTool
 
-[![Release](https://img.shields.io/badge/release-v0.10.0-blue)](https://github.com/Itsukiii/MacroTool/releases/tag/v0.10.0)
-[![License](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE)
+[![Release](docs/README/0.10.0/release.svg)](https://github.com/Itsukiii/MacroTool/releases/tag/v0.10.0)
+[![License](docs/README/0.10.0/license.svg)](LICENSE)
 
 MacroTool 是一款键盘/鼠标宏录制与自动重放工具，附带鼠标连点器。通过便携EXE运行。另提供 Microsoft Store 下载。
 
@@ -9,7 +9,7 @@ MacroTool 是一款键盘/鼠标宏录制与自动重放工具，附带鼠标连
 
 **[下载最新 Windows x64 便携版（v0.10.0）](https://github.com/Itsukiii/MacroTool/releases/download/v0.10.0/MacroTool-win-x64.zip)** · [如何使用？](#配置与使用) · [数据迁移](#迁移和备份)
 
-![MacroTool 0.10.0 事件列表，展示六个预设事件及「导出本周报表」的动作和运行配置](docs/0.10.0/events.png)
+![MacroTool 0.10.0 事件列表，展示六个预设事件及「导出本周报表」的动作和运行配置](docs/README/0.10.0/events.png)
 
 [隐私政策（简体中文）](https://macrotool.itsuki.world/privacy-zh) · [Privacy policy (English)](https://macrotool.itsuki.world/privacy-en)
 
@@ -30,7 +30,7 @@ MacroTool 是一款键盘/鼠标宏录制与自动重放工具，附带鼠标连
 
 ### 事件列表
 
-![MacroTool 0.10.0 事件列表界面](docs/store/screenshots/events.png)
+![MacroTool 0.10.0 事件列表，查看「导出本周报表」的完整动作](docs/README/0.10.0/events-full.png)
 
 可录制或手动编辑一系列键盘、鼠标操作并保存为独立事件，针对单个事件配置循环运行。
 
@@ -51,7 +51,7 @@ MacroTool 是一款键盘/鼠标宏录制与自动重放工具，附带鼠标连
 
 ### 事件组
 
-![MacroTool 0.10.0 事件组界面](docs/store/screenshots/groups.png)
+![MacroTool 0.10.0 事件组界面](docs/README/0.10.0/groups.png)
 
 可将多个事件编组串联运行，可针对整个事件组配置循环运行。
 
@@ -66,7 +66,7 @@ MacroTool 是一款键盘/鼠标宏录制与自动重放工具，附带鼠标连
 
 ### 连点器
 
-![MacroTool 0.10.0 连点器界面，展示点击设置、触发方式、连点规则和实时统计](docs/0.10.0/click-default.png)
+![MacroTool 0.10.0 连点器界面，展示点击设置、触发方式、连点规则和实时统计](docs/README/0.10.0/click-default.png)
 
 跟随鼠标指针，以配置的按键和频率自动点击。录制、回放和连点不能同时运行。
 
@@ -91,7 +91,7 @@ MacroTool 是一款键盘/鼠标宏录制与自动重放工具，附带鼠标连
 
 ### 设置页
 
-![MacroTool 0.10.0 设置页面](docs/0.10.0/settings.png)
+![MacroTool 0.10.0 设置页面](docs/README/0.10.0/settings.png)
 
 点击右上角的齿轮图标打开设置页面。
 
@@ -110,11 +110,11 @@ MacroTool 是一款键盘/鼠标宏录制与自动重放工具，附带鼠标连
 - **完整视图：**所有鼠标、键盘的按下、延时、抬起动作均完整显示，可用于精细调整。
 - 在简化视图进行编辑时，复制、移动和删除作用于整组动作。
 
-[键盘简化](docs/store/screenshots/keyboard.png) · [键盘完整动作](docs/native/keyboard-full.png) · [滚轮简化](docs/phase7/wheel.png) · [滚轮完整动作](docs/phase7/wheel-full.png)
+[键盘简化](docs/README/0.10.0/keyboard.png) · [键盘完整动作](docs/README/0.10.0/keyboard-full.png) · [滚轮简化](docs/README/0.10.0/wheel.png) · [滚轮完整动作](docs/README/0.10.0/wheel-full.png)
 
 ## 迁移和备份
 
-在[设置 → 数据目录](docs/phase7/settings.png)中查看当前数据位置。便携版数据目录默认在程序EXE同级目录，商店版默认使用当前用户的 `LocalState`。
+在[设置 → 数据目录](docs/README/0.10.0/settings.png)中查看当前数据位置。便携版数据目录默认在程序EXE同级目录，商店版默认使用当前用户的 `LocalState`。
 
 数据目录下的 `settings.json` 保存程序设置，`config` 文件夹用于存放事件（`macros`）、事件组（`chains`）、连点器配置（`autoclicker.json`）及事件库索引（`library.json`）。
 
@@ -126,11 +126,11 @@ MacroTool 是一款键盘/鼠标宏录制与自动重放工具，附带鼠标连
 
 | 目的 | 操作 |
 | --- | --- |
-| 复制到新目录（保留副本） | 选择空目录，保留默认勾选，点击[复制并切换](docs/phase7-addendum/copy.png)。 |
-| 移动至新目录 | 选择空目录，取消勾选「在原位置保留一份数据」，确认[移动](docs/phase7-addendum/move.png)。 |
-| 恢复备份或使用外部库 | 选择同时包含 `settings.json` 和 `config` 的文件夹，点击[使用已有数据](docs/phase7/existing.png)。当前库不会与目标库合并。 |
+| 复制到新目录（保留副本） | 选择空目录，保留默认勾选，点击[复制并切换](docs/README/0.10.0/copy.png)。 |
+| 移动至新目录 | 选择空目录，取消勾选「在原位置保留一份数据」，确认[移动](docs/README/0.10.0/move.png)。 |
+| 恢复备份或使用外部库 | 选择同时包含 `settings.json` 和 `config` 的文件夹，点击[使用已有数据](docs/README/0.10.0/existing.png)。当前库不会与目标库合并。 |
 
-切换成功后程序自动重启。外置盘断开时，可在重新连接后[重试或重新选择目录](docs/phase7/recovery.png)。
+切换成功后程序自动重启。外置盘断开时，可在重新连接后[重试或重新选择目录](docs/README/0.10.0/recovery.png)。
 
 **卸载或重置商店版**会清除 `LocalState`，请在卸载或重置前备份所需数据至其他目录。便携版和商店版共用运行实例，切换版本前请先从托盘退出。
 
@@ -154,8 +154,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 - native 下为应用源码和CTest 测试，tests/v1 为兼容性样本。第三方 JSON 使用内置的 [nlohmann/json 3.12.0](third_party/nlohmann/LICENSE.MIT)。
 - 应用品牌只维护 assets/MacroTool.svg。更新 SVG 后执行 `powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/icons.ps1`，重新构建后执行 `powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify-icons.ps1`。已附生成的 ICO，正常编译直接使用。脚本按当前 SVG 的路径、圆角矩形和变换渲染，设计结构改变时应复核。
 - 功能图标采用内嵌矢量轮廓，详见[图标来源与许可](third_party/README.md)。正常构建不需要下载图标或安装转换器。
-- 在隔离测试桌面关闭全部 MacroTool 后，可运行 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify.ps1 -Exe dist/0.10.0-final/MacroTool/MacroTool.exe。此脚本会刷新 docs/native 下的截图。添加 -ClickOnly 可单测连点配置，-PickerOnly 可单测系统目录选择及切换。只有在独立、无其他输入的测试桌面才添加 -Record。
-- [0.10.0 界面回归](docs/0.10.0/acceptance.md)、[0.9.5 追加版验收](docs/phase7-addendum/acceptance.md)、[0.9.5 首轮验收报告](docs/phase7/acceptance.md)、[0.9.4 验收报告](docs/store/acceptance.md)及[商店提交资料](docs/store/submission.md)。[0.9.3 验收报告](docs/验收报告.md)记录实测范围及尚待现场核验项。[界面验证](docs/native/README.md)附截图及自动化记录。
+- 在隔离测试桌面关闭全部 MacroTool 后，可运行 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify.ps1 -Exe dist/0.10.0-final/MacroTool/MacroTool.exe。测试截图写入 `build/screenshots/`。README 图片维护在 `docs/README/0.10.0/`。添加 -ClickOnly 可单测连点配置，-PickerOnly 可单测系统目录选择及切换。只有在独立、无其他输入的测试桌面才添加 -Record。
+- [0.10.0 验收报告](docs/acceptance.md) · [商店提交资料](docs/store/submission.md)
 
 ## 构建商店候选包
 

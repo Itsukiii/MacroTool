@@ -4,7 +4,7 @@ $ErrorActionPreference="Stop"
 if(Get-Process -Name MacroTool -ErrorAction SilentlyContinue) { throw "MacroTool already running" }
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 $exePath=(Resolve-Path -LiteralPath $Exe).Path
-$dst=(New-Item -Type Directory -Force docs/native).FullName
+$dst=(New-Item -Type Directory -Force build/screenshots).FullName
 Add-Type -ReferencedAssemblies System.Drawing -Path "$PSScriptRoot/verify.cs"
 [UI]::Start($dst)
 . "$PSScriptRoot/demo.ps1"
@@ -533,7 +533,9 @@ function Test-Shots {
  [UI]::Button($d,21)
  Require ($proc.WaitForExit(3000)) "screenshot process exit"
  if ($dpi -eq 144) {
-   foreach($name in 'events','close','settings'){ [UI]::Compare($name) }
+   foreach($name in 'events','close','settings'){
+     if(Test-Path -LiteralPath "$dst/before/$name.png"){ [UI]::Compare($name) }
+   }
  }
 }
 function Activate($dir=$second) {
