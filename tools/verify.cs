@@ -6,6 +6,16 @@ using System.Runtime.InteropServices;
 using H=System.IntPtr;
 
 public static class UI {
+    [DllImport("user32",SetLastError=true)] static extern bool RegisterHotKey(H h,int id,int mods,int key);
+    [DllImport("user32")] static extern bool UnregisterHotKey(H h,int id);
+    public static bool Reserved(int key){
+        if(RegisterHotKey(H.Zero,73,7,key)){
+            if(!UnregisterHotKey(H.Zero,73))throw new Exception("Could not release probe");
+            return false;
+        }
+        if(Marshal.GetLastWin32Error()!=1409)throw new Exception("Hotkey probe failed");
+        return true;
+    }
     public static int pid;
     public static H main;
     static string folder;

@@ -1,0 +1,107 @@
+b7f38d5 / original EXE, registration probe
+initial record=True play=True click=True
+cancel draft close record=True play=True click=False
+failed save record=True play=True click=True
+settings closed record=True play=True click=True
+empty interval record=True play=True click=True
+invalid after settings record=True play=True click=True
+valid interval record=True play=True click=True
+inverted range record=True play=True click=True
+tab reset record=True play=True click=True
+b7f38d5 / synthetic input and controlled message order
+invalid swallowed=1
+repress held, running=0
+0.10.0 / corrected EXE
+initial record=True play=True click=True
+cancel draft close record=True play=True click=True
+failed save record=True play=True click=True
+settings closed record=True play=True click=True
+empty interval record=True play=True click=False
+invalid after settings record=True play=True click=False
+valid interval record=True play=True click=True
+inverted range record=True play=True click=False
+tab reset record=True play=True click=True
+cancel after settings write conflict record=True play=True click=True
+cancel close prompt record=True play=True click=True
+1/6 Test #1: engine ...........................   Passed    6.20 sec
+2/6 Test #2: store ............................   Passed    2.34 sec
+3/6 Test #3: dialogs ..........................   Passed    0.22 sec
+4/6 Test #4: clicker ..........................   Passed    4.31 sec
+5/6 Test #5: geometry .........................   Passed    0.09 sec
+6/6 Test #6: trigger ..........................   Passed    0.56 sec
+100% tests passed out of 6
+Total Test time (real) =  13.74 sec
+Press-time attribution: window change, own stop/hidden, cross-window drag, wheel OK
+Recording: four sessions; synthetic 10000-move drag, one hit test, queued in 1067 us, verified in 23668 us total
+move C: -> D:
+10k wheel us: 7636
+1ms pairs=1000 time=1.02107 rate=979 CPUms=0
+9ms pairs=100 time=0.895887 rate=111.621 CPUms=0
+10ms pairs=100 time=1.00782 rate=99 CPUms=0
+100ms pairs=10 time=0.921076 rate=10.8569 CPUms=0
+hold=0 stop_us=89
+hold=498 stop_us=157
+500 hold restarts, 250 toggle restarts, validation, pairing and limits passed
+Additional trigger test runs: 10
+Click settings {"block":true,"button":0,"count":10,"duration_ms":10000,"format_version":1,"high_ms":120,"hold_ms":16,"interval_ms":100,"limit":1,"low_ms":80,"manual":true,"mods":0,"pressed_mode":true,"random":true,"vk":5}
+Clicker page configuration, draft, capture, clear and restart OK
+Restart 33544 -> 32556, idle, 144 15,15 1797x1170 1797x1170 icons=24/48
+Restart 4920 -> 27616, idle, 144 15,15 1797x1170 1797x1170 icons=24/48
+Restart 28680 -> 33928, idle, 144 15,15 1797x1170 1797x1170 icons=24/48
+Wheel edits, migration cancellation, copy, existing, restart, recovery, draft and move passed
+Keyboard toggle, shared modifier, clone, delete and move passed
+Overlap toggle, move, clone, remove and sweep passed
+10k rows, full to simplified command (ms): 18.69 21.04 25.32 29.57 31.41 18.21
+DPI 144
+dialog focus before options=10 after Esc=17
+Keyboard focus, Enter and Space OK
+Basic style=0x14CF0000 exstyle=0x00000100 transitionsDisabled=NA (hr=80070057)
+App style=0x16CE0000 exstyle=0x00040100 transitionsDisabled=NA (hr=80070057)
+SC_MINIMIZE and SC_RESTORE passed
+fresh launch and remembered exit OK
+pin x20 and hit tests OK
+3s idle CPU ms=0, WS=47706112
+before opening settings GDI=45 USER=34
+after 4 settings dialogs GDI=45 USER=35
+after 8 settings dialogs GDI=45 USER=35
+after 12 settings dialogs GDI=45 USER=35
+cross-directory activation OK
+keys=False, ms=255.3, workingSetMiB=43.73, privateMiB=23.75
+keys=False, ms=248.34, workingSetMiB=44.17, privateMiB=24.9
+keys=False, ms=246.7, workingSetMiB=43.97, privateMiB=22.61
+keys=False, ms=249.8, workingSetMiB=44.11, privateMiB=24.3
+keys=False, ms=255.22, workingSetMiB=44.28, privateMiB=25.17
+keys=False, ms=234.2, workingSetMiB=43.98, privateMiB=24.48
+keys=True, ms=240.05, workingSetMiB=44.14, privateMiB=25.03
+keys=True, ms=252.81, workingSetMiB=44.31, privateMiB=26.95
+keys=True, ms=248.16, workingSetMiB=44.22, privateMiB=25.36
+keys=True, ms=246.06, workingSetMiB=44, privateMiB=24.89
+keys=True, ms=263.72, workingSetMiB=44.82, privateMiB=27.43
+keys=True, ms=248.88, workingSetMiB=44.14, privateMiB=24.6
+point preview, pick and cancellation OK
+event and group editing OK
+Keyboard notice: cancel, confirm, persistence OK
+4 recording sessions, re-record and append OK
+ar=False ap=False 执行中 OK
+ar=False ap=False 录制中 OK
+ar=False ap=True 执行中 OK
+ar=False ap=True 录制中 OK
+ar=True ap=False 执行中 OK
+ar=True ap=False 录制中 OK
+ar=True ap=True 执行中 OK
+ar=True ap=True 录制中 OK
+group manual minimize, exit during playback OK
+concurrent launch OK
+tray unavailable, dialog MacroTool
+Restart 1544 -> 33704, idle, 144 15,15 1797x1170 1797x1170 icons=24/48
+Custom folder picker, copy to external from default, ask preference, locator and tab OK
+Restart 33704 -> 22720, idle, 144 15,15 1797x1170 1797x1170 icons=24/48
+30 tab changes, separate edits, restore default without overwriting OK
+Portable first: activation, directory isolation, mouse-only start/stop passed (unpackaged)
+Unpacked first: activation, directory isolation, mouse-only start/stop passed (unpackaged)
+Application 0.10.0 / Store 1.1.0.0 x64
+ItsukiUesugi.MacroTool
+CN=36E14AFA-A741-4A37-933A-C17E5789CDCA
+Itsuki Uesugi
+EXE SHA256 a4a9e0e215c3c9e6b9725b5d36ebbb20041ef44c0e11ea19e9850d0bf60c7401
+MSIX SHA256 9cc61368fe9dc08e3083c9eb21a26623c65e627edf4aecee57f98bbdb0a966df

@@ -43,6 +43,7 @@
         if(seconds.back()==L'.')seconds.pop_back();
         SetWindowTextW(clickEdits[CSeconds],seconds.c_str());
         clickLoaded=true;
+        if(boundClick.vk)enableTrigger();
     }
     static LRESULT CALLBACK clickEditProc(HWND edit,UINT m,WPARAM w,LPARAM l,UINT_PTR,DWORD_PTR context){
         auto app=reinterpret_cast<App*>(context);
@@ -84,6 +85,11 @@
         return n>INT_MAX?-1:int(n);
     }
     void clickRead(){
+        bool valid=clickValid();
+        readClickFields();
+        if(boundClick.vk&&valid!=clickValid())enableTrigger();
+    }
+    void readClickFields(){
         auto next=click;
         next.random=clickRandom;next.manual=clickManual;next.limit=clickLimit;
         int* fields[]={&next.interval,&next.low,&next.high,&next.hold,&next.count,&next.duration};

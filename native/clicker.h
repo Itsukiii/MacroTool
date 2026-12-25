@@ -18,6 +18,7 @@ struct Clicker {
     using Output=std::function<bool(int,bool)>;
     using Guard=std::function<bool()>;
     void start(HWND window,const ClickConfig&,bool prepare,Output={},Guard={});
+    WPARAM runId=0; // UI-owned identifier copied into ClickDone.
     HANDLE cancelHandle()const{return stop;}
     void cancel(){SetEvent(stop);}
     ClickStats snapshot();
@@ -37,18 +38,35 @@ struct TriggerState {
     Result edge(const ClickConfig&,int key,bool up,int modifiers,bool allowed);
 };
 struct ClickTrigger {
-    std::atomic_bool enabled=false;
-    std::atomic<HANDLE> activeStop=nullptr;
     bool enable(bool on);
-    std::atomic_uint generation=0;
+    bool requested(WPARAM ticket);
+    void retire(bool discardPending);
+    // Serialize cancellation with ResetEvent and publication of the new handle.
+    // No UI work or join may run under this lock.
+    template<class Start>
+    bool launch(WPARAM ticket,HANDLE stop,Start start){
+        std::lock_guard lock(gate);
+        if(ticket&&ticket!=pending)return false;
+        pending=0;
+        start();
+        activeStop=stop;
+        manual=!ticket;
+        return true;
+    }
     bool bind(HWND,const ClickConfig&);
     void reset();
     ~ClickTrigger(){reset();}
 private:
+    friend struct TriggerTest;
+    std::mutex gate;
+    bool enabled=false,manual=false;
+    HANDLE activeStop=nullptr;
+    WPARAM sequence=0,pending=0;
     static thread_local ClickTrigger* current;
     static LRESULT CALLBACK keyboard(int,WPARAM,LPARAM);
     static LRESULT CALLBACK mouse(int,WPARAM,LPARAM);
     bool edge(int,bool,POINT*);
+    bool dispatch(int key,bool up,int flags,bool protectedArea);
     ClickConfig config;
     TriggerState keys;
     HWND owner{};

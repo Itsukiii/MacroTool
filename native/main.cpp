@@ -675,15 +675,17 @@ struct App:Canvas {
             if(c==1)return;
         }
         exiting=true;
+        trigger.enable(false);
+        auto cancelExit=[&]{exiting=false;enableTrigger();};
         try{
             clearPreview();
             stopForClose();
             if(dirty&&(inTray||IsIconic(h)))restore();
-            if(!protect()){exiting=false;return;}
+            if(!protect()){cancelExit();return;}
             try{if(clickPending)throw runtime_error("连点配置未能保存");persist();}catch(exception& e){
-                if(ask(wide(e.what())+L"\n放弃本次设置变更并退出？")!=IDYES){exiting=false;return;}
+                if(ask(wide(e.what())+L"\n放弃本次设置变更并退出？")!=IDYES){cancelExit();return;}
             }
-        }catch(...){exiting=false;restore();throw;}
+        }catch(...){cancelExit();restore();throw;}
         if(inTray)Shell_NotifyIconW(NIM_DELETE,&ni);
         trigger.reset();engine.shutdown();DestroyWindow(h);
     }
@@ -1439,9 +1441,9 @@ struct App:Canvas {
             HDC dc=(HDC)w;SetBkColor(dc,RGB(53,54,57));SetTextColor(dc,RGB(238,238,238));return (LRESULT)editBrush;
         }
         case WM_COMMAND:
-            if(started&&state==Idle&&!modal&&!listening&&boundClick.vk&&!boundClick.mouse()&&!boundClick.mods&&LOWORD(w)!=2000){
-                if(HIWORD(w)==EN_SETFOCUS)trigger.enable(false);
-                if(HIWORD(w)==EN_KILLFOCUS)enableTrigger();
+            if(LOWORD(w)!=2000&&(HIWORD(w)==EN_SETFOCUS||HIWORD(w)==EN_KILLFOCUS)){
+                editing=HIWORD(w)==EN_SETFOCUS;
+                if(started&&state==Idle&&boundClick.vk&&!boundClick.mouse()&&!boundClick.mods)enableTrigger();
             }
             if(LOWORD(w)>=clickEditId){clickChanged(LOWORD(w),HIWORD(w));return 0;}
             if((HWND)l==keyTarget&&HIWORD(w)==BN_CLICKED){keyboard(VK_SPACE);return 0;}
@@ -1477,11 +1479,14 @@ struct App:Canvas {
                 if(w==VK_RETURN)action(Edit);
                 if(w==VK_UP||w==VK_DOWN){sel=clamp(sel+(w==VK_UP?-1:1),0,count()-1);rawSel=span(sel).start;reveal();}
             }return 0;
-        case ClickDone:if(state==Clicking&&!clicker.snapshot().running)stopClick();return 0;
+        case ClickDone:
+            if(state==Clicking&&w==clicker.runId&&!clicker.snapshot().running)stopClick(false);
+            return 0;
         case ClickEdge:
-            if(!boundClick.vk||w!=trigger.generation||modal||exiting||listening)return 0;
-            if(l){if(holdSession&&state==Clicking)stopClick();}
-            else if(state==Idle||state==Clicking)clickAction(ClickStart,0,true);
+            if(!boundClick.vk||modal||exiting||listening||!trigger.requested(w))return 0;
+            // A release can cancel the worker before its completion reaches the UI.
+            if(state==Clicking)stopClick(false);
+            if(state==Idle&&trigger.requested(w))clickAction(ClickStart,0,w);
             return 0;
         case WM_HOTKEY:if(!listening&&!modal&&state==Idle&&(w==1||w==2))action(engine.hotkey(w)?Record:Play,0,true);return 0;
         case WM_APP+41:if(state==Recording)stop();return 0;

@@ -4,12 +4,14 @@
     ClickStats stats;
     Clicker clicker;
     ClickTrigger trigger;
-    bool clickPage=false,listening=false,holdSession=false;
+    bool clickPage=false,listening=false,editing=false;
     wstring clickIssue,macroStatus;
     int pageIndex()const{return clickPage?2:int(group);}
 
     void enableTrigger(){
-        if(!trigger.enable(!listening&&!modal&&!exiting&&(state==Idle||state==Clicking)))
+        bool typing=editing&&!boundClick.mouse()&&!boundClick.mods;
+        bool ready=state==Idle&&clickValid()&&!typing;
+        if(!trigger.enable(!listening&&!modal&&!exiting&&(ready||state==Clicking)))
             clickIssue=L"触发键被占用，请重新绑定";
     }
     bool bindClick(const ClickConfig& next){
@@ -84,7 +86,7 @@
         if(show){macroStatus=status;status=L"就绪";}else status=dirty?L"未保存":macroStatus;
         clickPage=show;layout();slideStart=motion();
     }
-    void clickAction(int cmd,int index,bool shortcut=false){
+    void clickAction(int cmd,int index,WPARAM ticket=0){
         if(cmd==ClickStart&&state==Clicking){stopClick();return;}
         if(state!=Idle||modal||exiting)return;
         if(cmd==ClickBind){
@@ -98,27 +100,30 @@
         showClick(true);
         if(!clickValid())return;
         clickFlush();
-        holdSession=shortcut&&click.pressedMode;
+        bool shortcut=ticket!=0;
         engine.mute(true);
         try{
             state=Clicking;
+            if(boundClick.vk)enableTrigger(); // Editing must never suppress the stop key.
             showBar(false);
+            bool launched=trigger.launch(ticket,clicker.cancelHandle(),[&]{
 #ifdef CLICK_TEST_OUTPUT
-            // Screenshot and scheduling tests never inject input into the desktop.
-            clicker.start(h,click,!shortcut,[](int,bool){return true;},[]{return false;});
+                // Screenshot and scheduling tests never inject input into the desktop.
+                clicker.start(h,click,!shortcut,[](int,bool){return true;},[]{return false;});
 #else
-            clicker.start(h,click,!shortcut);
+                clicker.start(h,click,!shortcut);
 #endif
-            trigger.activeStop=clicker.cancelHandle();
+            });
+            if(!launched){engine.mute(false);finish();return;}
             stats=clicker.snapshot();
             status=shortcut?L"连点中":L"准备连点";
             trayText();layout();SetTimer(h,1,100,nullptr);
-        }catch(...){engine.mute(false);finish();throw;}
+        }catch(...){trigger.retire(true);clicker.finish();engine.mute(false);finish();throw;}
     }
-    void stopClick(){
+    void stopClick(bool discardPending=true){
         if(state!=Clicking)return;
-        trigger.activeStop=nullptr;
-        stats=clicker.finish();holdSession=false;
+        trigger.retire(discardPending);
+        stats=clicker.finish();
         status=stats.error.empty()?L"已停止 · "+to_wstring(stats.count)+L" 次":stats.error;
         engine.mute(false);finish();
         if(!stats.error.empty())warn(stats.error);
@@ -126,7 +131,7 @@
     void updateClick(){
         bool preparing=stats.preparing;
         stats=clicker.snapshot();
-        if(!stats.running){stopClick();return;}
+        if(!stats.running){stopClick(false);return;}
         if(preparing&&!stats.preparing){status=L"连点中";refresh();}
         else if(preparing)invalidate(clickStartBox);
         else invalidate(clickStatsBox);

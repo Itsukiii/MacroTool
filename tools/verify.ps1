@@ -1,5 +1,5 @@
 ﻿# Run in a separate PowerShell process on an isolated Windows test desktop.
-param([string]$Exe="build/x64/MacroTool.exe",[switch]$ClickOnly,[switch]$PickerOnly,[switch]$SkipMetrics,[switch]$Record,[switch]$MixedOnly,[switch]$GeometryOnly,[switch]$ScreensOnly,[string]$UnpackedExe)
+param([string]$Exe="build/x64/MacroTool.exe",[switch]$ClickOnly,[switch]$TriggerOnly,[switch]$PickerOnly,[switch]$SkipMetrics,[switch]$Record,[switch]$MixedOnly,[switch]$GeometryOnly,[switch]$ScreensOnly,[string]$UnpackedExe)
 $ErrorActionPreference="Stop"
 if(Get-Process -Name MacroTool -ErrorAction SilentlyContinue) { throw "MacroTool already running" }
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
@@ -74,6 +74,65 @@ function Wait-Successor($directory) {
  Start-Sleep -Milliseconds 200
  Require ([UI]::Title([UI]::main) -eq 'MacroTool') 'successor must be idle'
  "Restart $old -> $($proc.Id), idle, $([UI]::Geometry())"
+}
+function Test-TriggerRecovery {
+ $dir=Join-Path $tmp.FullName 'Triggers'
+ Write-DemoLibrary $dir
+ Copy-Item $exePath "$dir/MacroTool.exe"
+ $prefs=ReadJson "$dir/settings.json"
+ $prefs.ui.close='exit'
+ $prefs.hotkeys.record=@(7,119)
+ $prefs.hotkeys.play=@(7,120)
+ SaveJson "$dir/settings.json" $prefs
+ SaveJson "$dir/config/autoclicker.json" @{format_version=1;button=0;interval_ms=100;low_ms=80;high_ms=120;random=$false;manual=$false;hold_ms=0;limit=1;count=1;duration_ms=1000;vk=121;mods=7;pressed_mode=$true;block=$false}
+ function CheckKeys($step,$click=$true){
+   $null=[UI]::Sync([UI]::main,0,0)
+   $r=[UI]::Reserved(119);$p=[UI]::Reserved(120);$c=[UI]::Reserved(121)
+   "$step record=$r play=$p click=$c"
+   Require ($r -and $p -and $c -eq $click -and [UI]::Title([UI]::main) -eq 'MacroTool') "hotkey state $step"
+ }
+ foreach($key in 119..121){Require (![UI]::Reserved($key)) 'test hotkey unavailable'}
+ StartCheck $dir
+ [UI]::Resize(1198,780)
+ CheckKeys 'initial'
+ [UI]::Edit([UI]::main,1001,'Draft')
+ Post 16;[UI]::Button((Dialog),2)
+ CheckKeys 'cancel draft close'
+ [UI]::Edit([UI]::main,1001,' ')
+ Post 16;[UI]::Button((Dialog),6);[UI]::Button((Dialog),1)
+ CheckKeys 'failed save'
+ [UI]::Click(-151,20);[UI]::Button((Dialog),2)
+ CheckKeys 'settings closed'
+ [UI]::Click(290,62)
+ [UI]::Edit([UI]::main,2100,'')
+ CheckKeys 'empty interval' $false
+ [UI]::Click(-151,20);[UI]::Button((Dialog),2)
+ CheckKeys 'invalid after settings' $false
+ [UI]::Edit([UI]::main,2100,'100')
+ CheckKeys 'valid interval'
+ [UI]::Click(90,406);[UI]::Edit([UI]::main,2101,'200')
+ CheckKeys 'inverted range' $false
+ [UI]::Click(60,62)
+ CheckKeys 'tab reset'
+ Post 16;[UI]::Button((Dialog),7)
+ Require ($proc.WaitForExit(5000)) 'exit'
+ StartCheck $dir
+ Start-Sleep -Milliseconds 550
+ $file="$dir/settings.json"
+ $original=[IO.File]::ReadAllBytes($file)
+ [IO.File]::AppendAllText($file," ")
+ Post 16;[UI]::Button((Dialog),7)
+ CheckKeys 'cancel after settings write conflict'
+ [IO.File]::WriteAllBytes($file,$original)
+ CloseCheck
+ $prefs.ui.close=$null
+ SaveJson $file $prefs
+ StartCheck $dir
+ Post 16;[UI]::Button((Dialog),2)
+ CheckKeys 'cancel close prompt'
+ Post 16;[UI]::Button((Dialog),21)
+ Require ($proc.WaitForExit(5000)) 'close prompt exit'
+ foreach($key in 119..121){Require (![UI]::Reserved($key)) 'leaked hotkey'}
 }
 function Test-ClickPage {
  $dir=Join-Path $tmp.FullName 'Click'
@@ -529,6 +588,7 @@ try {
    Copy-Item -LiteralPath $exePath -Destination (Join-Path $dir "MacroTool.exe")
  }
  $prefs=Join-Path $primary "settings.json"
+ if($TriggerOnly){Test-TriggerRecovery;return}
  if($PickerOnly){
    $second=(New-Item -ItemType Directory -Path "$tmp/External").FullName
    Write-DemoLibrary $primary

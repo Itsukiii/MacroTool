@@ -63,6 +63,7 @@ Clicker::~Clicker(){finish();if(stop)CloseHandle(stop);}
 void Clicker::start(HWND window,const ClickConfig& c,bool prepare,Output output,Guard blocked){
     if(!stop||worker.joinable()||!c.error().empty())throw std::runtime_error("连点器无法启动，请检查参数");
     ResetEvent(stop);
+    const auto id=++runId;
     auto last=snapshot();
     {
         std::lock_guard guard(lock);
@@ -77,7 +78,8 @@ void Clicker::start(HWND window,const ClickConfig& c,bool prepare,Output output,
                 std::lock_guard guard(lock);
                 result.running=result.preparing=false;result.remaining=0;
             }
-            if(window)PostMessageW(window,ClickDone,0,0);
+            SetEvent(stop); // Natural completion may precede UI cleanup.
+            if(window)PostMessageW(window,ClickDone,id,0);
         });
     }catch(...){std::lock_guard guard(lock);result=last;throw;}
 }
@@ -165,15 +167,36 @@ bool ClickTrigger::edge(int key,bool up,POINT* point){
     int flags=0;
     for(int k:{VK_CONTROL,VK_SHIFT,VK_MENU,VK_LWIN,VK_RWIN})
         if(GetAsyncKeyState(k)<0)flags|=ClickConfig::modifier(k);
-    bool allowed=enabled.load();
-    if(allowed&&point&&!up&&protectedPoint(*point))allowed=false;
-    auto event=keys.edge(config,key,up,flags,allowed);
-    if(event.start||event.stop){
-        HANDLE stop=activeStop.load();
-        if(stop&&(event.stop||!config.pressedMode))SetEvent(stop);
-        else PostMessageW(owner,ClickEdge,generation.load(),event.stop);
+    return dispatch(key,up,flags,point&&!up&&protectedPoint(*point));
+}
+bool ClickTrigger::dispatch(int key,bool up,int flags,bool protectedArea){
+    std::lock_guard lock(gate);
+    // Always process the release, even if the form became invalid in between.
+    auto event=keys.edge(config,key,up,flags,enabled&&!protectedArea);
+    if(activeStop&&WaitForSingleObject(activeStop,0)==WAIT_OBJECT_0){
+        activeStop=nullptr;
+        manual=false;
+    }
+    bool toggleOff=event.start&&!config.pressedMode&&(pending||activeStop);
+    if(toggleOff||(event.start&&manual)||(event.stop&&!manual)){
+        pending=0;
+        if(activeStop)SetEvent(activeStop);
+        activeStop=nullptr;manual=false;
+    }else if(event.start){
+        pending=++sequence;
+        if(!PostMessageW(owner,ClickEdge,pending,0))pending=0;
     }
     return event.eat;
+}
+bool ClickTrigger::requested(WPARAM ticket){
+    std::lock_guard lock(gate);
+    return ticket&&pending==ticket;
+}
+void ClickTrigger::retire(bool discardPending){
+    std::lock_guard lock(gate);
+    activeStop=nullptr;
+    manual=false;
+    if(discardPending)pending=0;
 }
 LRESULT CALLBACK ClickTrigger::keyboard(int code,WPARAM w,LPARAM l){
     if(code==HC_ACTION){
@@ -201,21 +224,23 @@ LRESULT CALLBACK ClickTrigger::mouse(int code,WPARAM w,LPARAM l){
 bool ClickTrigger::enable(bool on){
     if(on&&config.vk&&!config.mouse()&&!registered){
         registered=RegisterHotKey(owner,3,config.mods|MOD_NOREPEAT,config.vk)!=0;
-        if(!registered){enabled=false;return false;}
+        if(!registered)return false;
+    }
+    {
+        std::lock_guard lock(gate);
+        enabled=on;
+        if(!on)pending=0;
     }
     if(!on&&registered){UnregisterHotKey(owner,3);registered=false;}
-    if(!on&&enabled)++generation;
-    enabled=on;
     return true;
 }
 void ClickTrigger::reset(){
-    enabled=false;
+    enable(false);
     if(listener.joinable()){
         PostThreadMessageW(threadId,WM_QUIT,0,0);
         listener.join();
     }
-    if(registered)UnregisterHotKey(owner,3);
-    registered=false;keys={};config={};++generation;
+    keys={};config={};
 }
 bool ClickTrigger::bind(HWND h,const ClickConfig& c){
     reset();config=c;owner=h;
